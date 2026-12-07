@@ -1,0 +1,66 @@
+{
+ "exe": "/home/yys/project/bigmodelproject/Strata-dflash2/build-sm86/strata",
+ "args": [
+  "--pack",
+  "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-iq4xs-official/pack-UD-IQ4_XS",
+  "--native",
+  "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-iq4xs-official/trunk40-UD-IQ4_XS.gguf",
+  "--native-dense-gguf",
+  "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-iq4xs-official/trunk40-UD-IQ4_XS.gguf",
+  "--ple-gguf",
+  "/home/yys/models/Qwen4-35B-A3B-GGUF/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf",
+  "--expert-profile",
+  "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-iq4xs-official/expert-profile-40x256.bin",
+  "--expert-cache",
+  "auto",
+  "--prefill",
+  "4096",
+  "--vram-reserve-mib",
+  "512",
+  "--kv",
+  "int8",
+  "--max-context",
+  "229376",
+  "--kv-resident",
+  "32768",
+  "--conversation-cache-mib",
+  "25088",
+  "--draft",
+  "dflash2",
+  "--draft-model",
+  "/home/yys/project/bigmodelproject/Strata-data/dflash2/drafter/qwen4-dflash2.q8_0.pack",
+  "--draft-fallback",
+  "none",
+  "--spec",
+  "6",
+  "--draft-conf",
+  "0.35",
+  "--draft-tap",
+  "block-input"
+ ],
+ "cwd": "/home/yys/project/bigmodelproject/Strata-dflash2/terminal",
+ "tokenizer": "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-iq4xs-official/pack-UD-IQ4_XS/tokenizer",
+ "model_name": "qwen4-35b-a3b-official",
+ "arch": "qwen4exp_q4_lite",
+ "log": "/home/yys/project/bigmodelproject/Strata-data/dflash2/logs/strata-engine-official-dflash2-8080.log",
+ "lib_dirs": [],
+ "host": "0.0.0.0",
+ "port": 8080,
+ "drafting": "dflash2",
+ "effort": "high",
+ "thinking": "on",
+ "aliases": [
+  "qwen4-35b-a3b"
+ ],
+ "env": {
+  "STRATA_DF2_HEAD": "native"
+ },
+ "dflash2": {
+  "tap": "block-input"
+ },
+ "sampling": {
+  "temperature": 0.3,
+  "top_p": 0.98,
+  "top_k": 20
+ }
+}

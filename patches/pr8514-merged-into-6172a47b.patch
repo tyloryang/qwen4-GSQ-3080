@@ -1,0 +1,389 @@
+diff --git a/app/host/src/components/VersionPicker.tsx b/app/host/src/components/VersionPicker.tsx
+index 75978c2d..83b32bc6 100644
+--- a/app/host/src/components/VersionPicker.tsx
++++ b/app/host/src/components/VersionPicker.tsx
+@@ -40,7 +40,7 @@ function plainVersionHint(v: CatalogVersion): string {
+   if (/^SQ-20\b/.test(m)) return 'Highest quality pack';
+   if (/^SQ-15\b/.test(m)) return 'Balanced quality & speed';
+   if (/^SQ-10\b/.test(m)) return 'Compact & fast pack';
+-  if (/^(IQ1|IQ2|Q2_)/.test(m)) return 'Compact · fastest';
++  if (/^(IQ1|IQ2|Q2_|GSQ-RCO-IQ2|GSQ-RCO-Q2)/.test(m)) return 'Compact · fastest';
+   if (/^(IQ3|Q3_|GSQ-RCO-IQ3)/.test(m)) return 'Balanced speed & quality';
+   if (/^(IQ4|Q4_|UD-Q4)/.test(m)) return 'High accuracy';
+   if (/^(Q5|Q6|Q8)/.test(m)) return 'Maximum detail';
+diff --git a/engine/include/strata/artifact/gguf_reader.hpp b/engine/include/strata/artifact/gguf_reader.hpp
+index b573d8a1..11759ce3 100644
+--- a/engine/include/strata/artifact/gguf_reader.hpp
++++ b/engine/include/strata/artifact/gguf_reader.hpp
+@@ -102,6 +102,8 @@ inline const char* gguf_type_name(uint32_t t) {
+         return "IQ4_XS";
+     case 24:
+         return "I8";
++    case 29:
++        return "IQ1_M";                                      // the name appeared in an engine error as "?" for a GSQ-RCO layer whose gate / up is IQ1_M
+     case 30:
+         return "BF16";
+     case 34:
+diff --git a/engine/src/kernels/cuda/iq_kernels.cu b/engine/src/kernels/cuda/iq_kernels.cu
+index 81c73316..6dc3a47e 100644
+--- a/engine/src/kernels/cuda/iq_kernels.cu
++++ b/engine/src/kernels/cuda/iq_kernels.cu
+@@ -291,6 +291,36 @@ __device__ __forceinline__ float vec_dot_iq1_m_q8_1(const void* __restrict__ vbq
+     return d * ((sumi[0] + sumf[0]) * sc0 + (sumi[1] + sumf[1]) * sc1);
+ }
+ 
++// IQ1_S (19): the GSQ-RCO packs' 1-bit gate/up (Qwen4-35B-A3B-GSQ-RCO-IQ2_S layers 1, 4, 5; Q2_K_XL gate/up and down).
++// The same iq1s_grid_gpu as IQ1_M (value + 1 in 4-bit fields), but the block carries its own fp16 d, one 3-bit scale and
++// one sign per 32-value sub-block (qh[iqs]), and IQ1S_DELTA over that sub-block, not per 8-value group.
++__device__ __forceinline__ float vec_dot_iq1_s_q8_1(const void* __restrict__ vbq, const block_q8_1* __restrict__ bq8_1,
++                                                    const int& kbx, const int& iqs) {
++    const block_iq1_s* bq1 = (const block_iq1_s*) vbq + kbx;
++    const uint16_t qh = bq1->qh[iqs];
++    const uint8_t* qs = bq1->qs + 4 * iqs;
++    int sumi = 0;
++    float sumf = 0.0f;
++#pragma unroll
++    for (int l = 0; l < 4; ++l) {
++        const int grid = iq1s_grid_gpu[qs[l] | (((qh >> 3 * l) & 7) << 8)];
++        const int grid0 = (grid >> 0) & 0x0F0F0F0F;
++        const int grid1 = (grid >> 4) & 0x0F0F0F0F;
++        const int u0 = get_int_b4(bq8_1[iqs].qs, 2 * l + 0);
++        const int u1 = get_int_b4(bq8_1[iqs].qs, 2 * l + 1);
++        sumi = ggml_cuda_dp4a(grid0, u0, sumi);
++        sumi = ggml_cuda_dp4a(grid1, u1, sumi);
++        int sumy = 0;
++        sumy = ggml_cuda_dp4a(u0, 0x01010101, sumy);
++        sumy = ggml_cuda_dp4a(u1, 0x01010101, sumy);
++        sumf += sumy;
++    }
++    const float d = __half2float(bq1->d) * __low2float(bq8_1[iqs].ds);
++    const float ls = 2.0f * ((qh >> 12) & 7) + 1.0f;
++    const float delta = (qh & 0x8000) ? (-IQ1S_DELTA - 1.0f) : (IQ1S_DELTA - 1.0f);   // the grid holds value + 1: the -1 cancels it
++    return d * ls * ((float) sumi + delta * sumf);
++}
++
+ __device__ __forceinline__ float vec_dot_iq4_nl_q8_1(const void* __restrict__ vbq, const block_q8_1* __restrict__ bq8_1,
+                                                      const int& kbx, const int& iqs) {
+     const block_iq4_nl* bq4 = (const block_iq4_nl*) vbq + kbx;
+@@ -885,6 +915,8 @@ template<> struct Fmt<22> { static constexpr int qk = 256, ipb = 8, step = 2;
+     __device__ static float dot(const void* v, const block_q8_1* y, int kbx, int iqs) { return vec_dot_iq2_s_q8_1(v, y, kbx, iqs); } };
+ template<> struct Fmt<29> { static constexpr int qk = 256, ipb = 8, step = 1;
+     __device__ static float dot(const void* v, const block_q8_1* y, int kbx, int iqs) { return vec_dot_iq1_m_q8_1(v, y, kbx, iqs); } };
++template<> struct Fmt<19> { static constexpr int qk = 256, ipb = 8, step = 1;   // IQ1_S: the GSQ-RCO packs' 1-bit gate/up
++    __device__ static float dot(const void* v, const block_q8_1* y, int kbx, int iqs) { return vec_dot_iq1_s_q8_1(v, y, kbx, iqs); } };
+ template<> struct Fmt<42> { static constexpr int qk = 64, ipb = 2, step = 1;
+     __device__ static float dot(const void* v, const block_q8_1* y, int kbx, int iqs) { return vec_dot_q2_0_q8_1(v, y, kbx, iqs); } };
+ template<> struct Fmt<10> { static constexpr int qk = 256, ipb = 8, step = 1;
+@@ -925,16 +957,23 @@ STRATA_TQP_FMT(149)
+ // The formats of each role, one list each so a type cannot be in one switch and missing from another.  Every
+ // entry is a kernel template for each CUDA architecture of the build, hence two lists rather than one.
+ #ifdef STRATA_Q6K_EXPERTS   // opt-in build (-DSTRATA_Q6K_EXPERTS=ON): one more instance per kernel, loaded at start
+-#define STRATA_GU_FMTS(X) X(16) X(17) X(18) X(20) X(21) X(22) X(23) X(29) X(42) X(10) X(11) X(12) X(13) X(14) X(6) X(2) X(3) X(8) X(40) X(144) X(145) X(147) X(148) X(149)
++#define STRATA_GU_FMTS(X) X(16) X(17) X(18) X(19) X(20) X(21) X(22) X(23) X(29) X(42) X(10) X(11) X(12) X(13) X(14) X(6) X(2) X(3) X(8) X(40) X(144) X(145) X(147) X(148) X(149)
+ #else
+-#define STRATA_GU_FMTS(X) X(16) X(17) X(18) X(20) X(21) X(22) X(23) X(29) X(42) X(10) X(11) X(12) X(13) X(6) X(2) X(3) X(8) X(40) X(144) X(145) X(147) X(148) X(149)
++#define STRATA_GU_FMTS(X) X(16) X(17) X(18) X(19) X(20) X(21) X(22) X(23) X(29) X(42) X(10) X(11) X(12) X(13) X(6) X(2) X(3) X(8) X(40) X(144) X(145) X(147) X(148) X(149)
+ #endif
+ // Q5_K / Q6_K downs: Qwen3.6-35B-A3B (FF 512, whole 256-blocks per row); Flash-Next's FF 640 never selects them
+ // Q4_K / IQ3_XXS / IQ3_S / Q3_K / Q2_K as well: Unsloth UD-* and heretic down experts
++// IQ2_XXS / IQ2_XS / IQ2_S downs too: the GSQ-RCO packs (ISTA-DASLab), whose RCO search gives the down projections
++// more bits than gate/up and lands some layers on a 2-bit down (Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS: 1 + 1 + 4 of 40 layers;
++// the same formats already in STRATA_GU_FMTS, so only the lists had to grow).  The staged and weight-staged down
++// instances (expdec / LDS / sm86_ws / DOWN_WS) name their types one by one, so these three run native_down_multi_kernel.
++// IQ1_S (19) joins both lists for the same packs (Qwen4-35B-A3B-GSQ-RCO-IQ2_S: IQ1_S gate/up over 3 layers; Q2_K_XL: gate/up
++// and down).  It shares iq1s_grid_gpu with IQ1_M, carries its own fp16 d and one scale/sign per 32-value sub-block with
++// IQ1S_DELTA; kSplit<19> is false (native_gu_kernel / native_down_kernel), and the prompt i8 kernels decline it to FP16.
+ #ifdef STRATA_Q6K_EXPERTS
+-#define STRATA_D_FMTS(X) X(18) X(20) X(21) X(23) X(42) X(7) X(6) X(10) X(11) X(12) X(2) X(3) X(8) X(13) X(14) X(40) X(144) X(146) X(147) X(148) X(149)
++#define STRATA_D_FMTS(X) X(16) X(17) X(18) X(19) X(20) X(21) X(22) X(23) X(42) X(7) X(6) X(10) X(11) X(12) X(2) X(3) X(8) X(13) X(14) X(40) X(144) X(146) X(147) X(148) X(149)
+ #else
+-#define STRATA_D_FMTS(X) X(18) X(20) X(21) X(23) X(42) X(7) X(6) X(10) X(11) X(12) X(2) X(3) X(8) X(13) X(40) X(144) X(146) X(147) X(148) X(149)
++#define STRATA_D_FMTS(X) X(16) X(17) X(18) X(19) X(20) X(21) X(22) X(23) X(42) X(7) X(6) X(10) X(11) X(12) X(2) X(3) X(8) X(13) X(40) X(144) X(146) X(147) X(148) X(149)
+ #endif
+ #define STRATA_MMVQ_FMTS(X) X(16) X(17) X(18) X(20) X(21) X(22) X(23) X(29) X(42) X(10) X(11) X(12) X(13) X(7) X(6) X(2) X(3) X(8) X(40) X(144) X(145) X(146) X(147) X(148) X(149)
+ template<> struct Fmt<40> { static constexpr int qk = 64, ipb = 2, step = 4;     // NVFP4: 2 calls of 32 values
+@@ -3283,6 +3322,20 @@ __device__ void dq_iq1_m(const void* vx, int64_t ibs, dst_t* yy, int tid) {
+     for (int j = 0; j < 8; ++j) y[j] = cvt<dst_t>(d * (q[j] + delta));
+ }
+ template<typename dst_t>
++__device__ void dq_iq1_s(const void* vx, int64_t ibs, dst_t* yy, int tid) {
++    const block_iq1_s* x = (const block_iq1_s*) vx;
++    const int64_t il = tid / 8, ib = tid % 8;
++    dst_t* y = yy + 32 * ib + 8 * il;
++    const float d = (float) x[ibs].d * (2 * ((x[ibs].qh[ib] >> 12) & 7) + 1);
++    const float delta = x[ibs].qh[ib] & 0x8000 ? (-IQ1S_DELTA - 1.0f) : (IQ1S_DELTA - 1.0f);   // the grid holds value + 1
++    uint32_t grid32[2];
++    const int8_t* q = (const int8_t*) grid32;
++    grid32[0] = iq1s_grid_gpu[x[ibs].qs[4 * ib + il] | (((x[ibs].qh[ib] >> 3 * il) & 7) << 8)];
++    grid32[1] = (grid32[0] >> 4) & 0x0f0f0f0f;
++    grid32[0] &= 0x0f0f0f0f;
++    for (int j = 0; j < 8; ++j) y[j] = cvt<dst_t>(d * (q[j] + delta));
++}
++template<typename dst_t>
+ __device__ void dq_iq4_nl(const void* vx, int64_t ibs, dst_t* yy, int tid) {
+     const block_iq4_nl* x = (const block_iq4_nl*) vx + ibs * (QK_K / QK4_NL);
+     const int64_t il = tid / 8, ib = tid % 8;
+@@ -3582,6 +3635,7 @@ __device__ __forceinline__ void dq_dispatch(int ty, const void* vx, int64_t ibs,
+         case 16: dq_iq2_xxs(vx, ibs, y, tid); break;
+         case 17: dq_iq2_xs(vx, ibs, y, tid); break;
+         case 18: dq_iq3_xxs(vx, ibs, y, tid); break;
++        case 19: dq_iq1_s(vx, ibs, y, tid); break;
+         case 20: dq_iq4_nl(vx, ibs, y, tid); break;
+         case 21: dq_iq3_s(vx, ibs, y, tid); break;
+         case 22: dq_iq2_s(vx, ibs, y, tid); break;
+@@ -3645,7 +3699,7 @@ __global__ void dequant_gu_kernel(int ty, const void* __restrict__ gate, const v
+ 
+ // the types dq_dispatch dequantizes
+ bool is_iq(int t) {
+-    return t == 16 || t == 17 || t == 18 || t == 20 || t == 21 || t == 22 || t == 23 || t == 29 || t == 42 || t == 10 || t == 11 ||
++    return t == 16 || t == 17 || t == 18 || t == 19 || t == 20 || t == 21 || t == 22 || t == 23 || t == 29 || t == 42 || t == 10 || t == 11 ||
+ #ifdef STRATA_Q6K_EXPERTS
+            t == 12 || t == 13 || t == 14 || t == 7 || t == 6 || t == 2 || t == 3 || t == 8 || t == 40 || t == 144 || t == 145 || t == 146 || t == 147 || t == 148 || t == 149;
+ #else
+@@ -5657,6 +5711,7 @@ size_t iq_row_bytes(int t, int64_t n) noexcept {
+         case 16: return (size_t) (n / 256) * sizeof(block_iq2_xxs);
+         case 17: return (size_t) (n / 256) * sizeof(block_iq2_xs);
+         case 18: return (size_t) (n / 256) * sizeof(block_iq3_xxs);
++        case 19: return (size_t) (n / 256) * sizeof(block_iq1_s);
+         case 20: return (size_t) (n / 32) * sizeof(block_iq4_nl);
+         case 21: return (size_t) (n / 256) * sizeof(block_iq3_s);
+         case 22: return (size_t) (n / 256) * sizeof(block_iq2_s);
+diff --git a/engine/src/kernels/native_grouped_parity.cpp b/engine/src/kernels/native_grouped_parity.cpp
+index b0142a2f..df236432 100644
+--- a/engine/src/kernels/native_grouped_parity.cpp
++++ b/engine/src/kernels/native_grouped_parity.cpp
+@@ -404,13 +404,16 @@ int main(int argc, char** argv) {
+                    14,
+ #endif
+                    8})        // STRATA_GU_FMTS
+-        for (int dt : {20, 23, 42, 7, 8, 6, 12}) check(gu, dt, 512, 256, s, rng);   // STRATA_D_FMTS (6 = Q5_0: UD-IQ4_XS / Q3_K_XL, 12 = Q4_K: heretic); IQ4_XS: n_ff % 256
++        for (int dt : {20, 23, 42, 7, 8, 6, 12, 16, 17, 22}) check(gu, dt, 512, 256, s, rng);   // STRATA_D_FMTS (6 = Q5_0: UD-IQ4_XS / Q3_K_XL, 12 = Q4_K: heretic, 16 / 17 / 22 = IQ2_XXS / IQ2_XS / IQ2_S: the GSQ-RCO packs' down experts); IQ4_XS: n_ff % 256
+     check(42, 42, 2560, 640, s, rng);
+     check(21, 20, 2560, 640, s, rng);                                   // a model's shapes
+     // round 0214: every expert type pair of the new Unsloth Qwen3.8-Flash-Next sets at the model's 2560 x 640
+     // (IQ1_M/IQ2_XXS/IQ2_XS/IQ2_S/Q2_0/IQ3_XXS/IQ4_XS gate/up; Q2_0/IQ4_NL/Q5_0/Q8_0 down; IQ4_XS is 256-wide so n_ff 640 needs a 32-block down)
+     for (int gu : {29, 16, 17, 22, 42, 18, 23})
+         for (int dt : {42, 20, 6, 8}) check(gu, dt, 2560, 640, s, rng);
++    // the GSQ-RCO pairs at both shapes: Qwen4-35B-A3B's 2048 x 512 and Flash-Next's 2560 x 640
++    for (int gu : {16, 17, 22, 18, 21, 29})
++        for (int dt : {16, 17, 22, 18, 21}) { check(gu, dt, 2048, 512, s, rng); check(gu, dt, 2560, 640, s, rng); }
+     check(21, 23, 2560, 768, s, rng);
+     if (do_bench) bench(s, rng);
+     std::printf("native_grouped_parity: %d failures\n", g_fail);
+diff --git a/terminal/strata_cli/launch/modelstate.py b/terminal/strata_cli/launch/modelstate.py
+index c5b7f4e7..617fbc93 100644
+--- a/terminal/strata_cli/launch/modelstate.py
++++ b/terminal/strata_cli/launch/modelstate.py
+@@ -239,7 +239,7 @@ def assess(catalog, family: str | None, model: str | None, *, vision: str = "off
+         if family in ("hy4-flash", "inkling-2-mini", "ling-3.2-air", "qwen4-35b-a3b"):
+             from strata_control import hy4_family, inkling_family, ling32_family, qwen4_family
+             fam_mod = inkling_family if family == "inkling-2-mini" else ling32_family if family == "ling-3.2-air" else qwen4_family if family == "qwen4-35b-a3b" else hy4_family
+-            if family == "qwen4-35b-a3b" and fam_mod.is_gguf_build(model):      # a GGUF build (UD-Q4_K_XL, UD-IQ4_XS, UD-IQ3_XXS): Unsloth's file, in two shards (shard 2 holds the PLE table), the MTP gguf, the picture reader
++            if family == "qwen4-35b-a3b" and fam_mod.is_gguf_build(model):      # a GGUF build (the three Unsloth quants, ISTA-DASLab's GSQ-RCO packs): the published file in two parts (the second holds the PLE table - GSQ-RCO's own n-gram table, not Unsloth's shared shard), the MTP runtime, the picture reader
+                 from strata_control import qwen4_fit
+                 gfiles = fam_mod.gguf_files(model)
+                 st.on_disk_gb = sum(p.stat().st_size for p in (folder / gfiles[r][0] for r in ("shard1", "shard2")) if p.is_file()) / 1e9
+diff --git a/terminal/strata_control/q36_types.py b/terminal/strata_control/q36_types.py
+index c40a53ee..5125d3ff 100644
+--- a/terminal/strata_control/q36_types.py
++++ b/terminal/strata_control/q36_types.py
+@@ -19,8 +19,8 @@ from __future__ import annotations
+ import re
+ 
+ # GGML type numbers (tools/gguf_reader.py GGML_TYPES)
+-EXPERT_GATE_UP = frozenset({16, 17, 18, 20, 21, 22, 23, 29, 42, 10, 11, 12, 13, 14, 6, 2, 3, 8, 40, 144, 145, 147, 148, 149})   # STRATA_GU_FMTS (Q6K build)
+-EXPERT_DOWN = frozenset({18, 20, 21, 23, 42, 7, 6, 10, 11, 12, 2, 3, 8, 13, 14, 40, 144, 146, 147, 148, 149})                  # STRATA_D_FMTS (Q6K build)
++EXPERT_GATE_UP = frozenset({16, 17, 18, 19, 20, 21, 22, 23, 29, 42, 10, 11, 12, 13, 14, 6, 2, 3, 8, 40, 144, 145, 147, 148, 149})   # STRATA_GU_FMTS (Q6K build); 19 (IQ1_S) came with the GSQ-RCO packs' 1-bit gate/up
++EXPERT_DOWN = frozenset({18, 19, 20, 21, 23, 42, 7, 6, 10, 11, 12, 2, 3, 8, 13, 14, 40, 144, 146, 147, 148, 149, 16, 17, 22})  # STRATA_D_FMTS (Q6K build); 16 / 17 / 22 came with the GSQ-RCO packs' 2-bit down experts (IQ2_XXS / IQ2_XS / IQ2_S), 19 (IQ1_S) with Q2_K_XL's down
+ MATRIX = frozenset({2, 6, 7, 8, 11, 12, 13, 14, 20, 23, 42, 16, 17, 18, 21, 22, 29})                             # native_mmvq_supported
+ VECTOR = frozenset({0, 1, 30, 8, 11, 12, 13, 14, 23})                                                                              # upload_f32: F32 F16 BF16 Q8_0, Q3_K-Q6_K, IQ4_XS
+ 
+diff --git a/terminal/strata_control/shape_engine.py b/terminal/strata_control/shape_engine.py
+index fd2c3647..e0b2a0dc 100644
+--- a/terminal/strata_control/shape_engine.py
++++ b/terminal/strata_control/shape_engine.py
+@@ -131,6 +131,9 @@ HY4_SHAPE = "hy4"
+ INKLING_SHAPE = "inkling2"
+ #: inclusionAI Ling-3.2-Air is the third one (`strata-ling32`, component id strata-ling32 by the general rule): own program, no Qwen geometry, `--version` names it.
+ LING32_SHAPE = "ling32"
++#: The Qwen4-35B-A3B shape: the Strata engine compiled for the q4_lite geometry (component strata-q4-lite).  Not a CUSTOM_SHAPE
++#: (it IS the Qwen engine, at another geometry, so it has no program of its own), but `--build` compiles it locally like the others.
++Q4_LITE_SHAPE = "q4_lite"
+ CUSTOM_SHAPES = frozenset({HY4_SHAPE, INKLING_SHAPE, LING32_SHAPE})
+ 
+ 
+diff --git a/terminal/tests/terminal/test_unsloth_gpu_fit_0213.py b/terminal/tests/terminal/test_unsloth_gpu_fit_0213.py
+index a07b0386..56b02f7b 100644
+--- a/terminal/tests/terminal/test_unsloth_gpu_fit_0213.py
++++ b/terminal/tests/terminal/test_unsloth_gpu_fit_0213.py
+@@ -53,6 +53,11 @@ class TheTerminalMenu(unittest.TestCase):
+                 # Hy4-Flash uses its own rank-cut placement rule (strata_control/hy4_fit.py, pinned by test_hy4_fit.py), which reserves OS/Engram/KV room.
+                 self.assertIn((r.verdict, r.words), ((FITS, "fits"), (SLOWER, "may run slower")), (family, model))
+                 continue
++            if family == "qwen4-35b-a3b" and model.startswith("GSQ-RCO-"):
++                # GSQ-RCO ships its n-gram table as BF16 (41 GB) instead of IQ4_NL (11.5 GB), so qwen4_fit.gguf_plan counts ~44 GiB of RAM for it: the trunk fits
++                # the 31 GB card, the table and the experts that spill do not fit 63 GB of RAM - the row says so.
++                self.assertEqual((r.verdict, r.words), (SLOWER, "may run slower"), (family, model, r.fit_gb))
++                continue
+             want = FITS if r.fit_gb <= 63.0 else SLOWER
+             self.assertEqual((r.verdict, r.words), (want, "fits" if want == FITS else "may run slower"), (family, model, r.fit_gb))
+         if ("hy4-flash", "SQ-64") in rows:
+diff --git a/terminal/tools/qwen4_intake.py b/terminal/tools/qwen4_intake.py
+index c2741ff5..c0a6da4e 100644
+--- a/terminal/tools/qwen4_intake.py
++++ b/terminal/tools/qwen4_intake.py
+@@ -448,9 +448,15 @@ MMVQ = {2, 6, 7, 8, 11, 12, 13, 14, 20, 23, 42, 16, 17, 18, 21, 22, 29}        #
+ BACKEND_LISTS = {
+     # src/kernels/cuda/iq_kernels.cu: STRATA_GU_FMTS / STRATA_D_FMTS (STRATA_Q6K_EXPERTS=ON, the default) and is_iq().  The HIP
+     # build compiles this same file: AMD gfx11 / gfx12 / gfx1151 differ in kernel modes and speed, not in this list.
+-    "cuda": {"gu": {16, 17, 18, 20, 21, 22, 23, 29, 42, 10, 11, 12, 13, 14, 6, 2, 3, 8, 40, 144, 145, 147, 148, 149},
+-             "down": {18, 20, 21, 23, 42, 7, 6, 10, 11, 12, 2, 3, 8, 13, 14, 40, 144, 146, 147, 148, 149},
+-             "is_iq": {16, 17, 18, 20, 21, 22, 23, 29, 42, 10, 11, 12, 13, 14, 7, 6, 2, 3, 8, 40, 144, 145, 146, 147, 148, 149},
++    # 16 / 17 / 22 (IQ2_XXS / IQ2_XS / IQ2_S) came to the CUDA down list with the GSQ-RCO packs: RCO gives the down projections more bits than gate/up, so a
++    # GSQ-RCO layer often has a 2-bit down under a 3-bit gate/up (Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS: 1 + 1 + 4 of its 40 layers).  The staged launches
++    # (STRATA_D_EXPDEC / D_LDS / D_SM86 / D_WS in iq_kernels.cu) name their types one by one and do not take them: those downs run native_down_multi_kernel.
++    # 19 (IQ1_S) joined both lists with the same packs: Qwen4-35B-A3B-GSQ-RCO-IQ2_S has IQ1_S gate/up over 3 layers and Q2_K_XL on gate/up and down.
++    # It shares iq1s_grid_gpu with IQ1_M (29) but carries its own fp16 d and one scale/sign per 32-value sub-block; kSplit<19> is false, so it runs
++    # native_gu_kernel / native_down_kernel, and the prompt i8 kernels (i8_gu_type / i8_d_type) decline it to the FP16 dequant path (dq_iq1_s).
++    "cuda": {"gu": {16, 17, 18, 19, 20, 21, 22, 23, 29, 42, 10, 11, 12, 13, 14, 6, 2, 3, 8, 40, 144, 145, 147, 148, 149},
++             "down": {18, 19, 20, 21, 23, 42, 7, 6, 10, 11, 12, 2, 3, 8, 13, 14, 40, 144, 146, 147, 148, 149, 16, 17, 22},
++             "is_iq": {16, 17, 18, 19, 20, 21, 22, 23, 29, 42, 10, 11, 12, 13, 14, 7, 6, 2, 3, 8, 40, 144, 145, 146, 147, 148, 149},
+              "mmvq": MMVQ, "embed_extra": {30, 14}},
+     # sycl/src/kernels/cuda/iq_kernels.dp.cpp (the SYCL port; supports NVFP4 type 40, no Gyro-L pair-trellis types)
+     "sycl": {"gu": {16, 17, 18, 20, 21, 22, 23, 29, 42, 12, 13, 14, 6, 2, 3, 8, 40, 144, 145},
+@@ -840,9 +846,25 @@ def drafter_report(files: list[FileInfo]) -> dict:
+                         "notes": ["drafter blocks %s of arch '%s': the Flash-Next drafter is packed by tools/mtp_pack.py (not checked here)" % (blks, _arch_of(md))]}}
+ 
+ 
++def _shard_published_apart(others: list[FileInfo], sc: int, total, names: dict) -> FileInfo | None:
++    """A shard a repo publishes as a file of its own, under its own name.  The GSQ-RCO packs keep the n-gram table in ngram/<model>-ngram-BF16.gguf: its
++    header says it is shard 2 of 2, but it carries no architecture and no tokenizer of its own, so group_sets cannot join it to the model and the set looks
++    broken.  It counts when it names no architecture, declares this set's shard count, and brings the tensor total up to split.tensors.count."""
++    if not isinstance(total, int):
++        return None
++    for o in others:
++        # the same split set, said by the file itself: the same shard count and the same tensor total (a table of another model in the same folder says
++        # another total, so it is not taken: 912 here, 1,224 for Qwen3.8-Flash-Next-GSQ-RCO)
++        if o.md.get("split.count") == sc and o.md.get("split.tensors.count") == total and not _arch_of(o.md) \
++                and len(set(names) | {t.name for t in o.tensors}) >= total:
++            return o
++    return None
++
++
+ def analyse_set(files: list[FileInfo], siblings: list[str] | None = None, build_tokenizer: bool = True,
+-                projectors: list[dict] | None = None) -> dict:
+-    """The report for one set of files (the shards of one model).  Reads nothing but what the headers already hold."""
++                projectors: list[dict] | None = None, others: list[FileInfo] | None = None) -> dict:
++    """The report for one set of files (the shards of one model).  Reads nothing but what the headers already hold.  `others` are the other model files of
++    the same run, by name only for the drafter search and in full for the split search below."""
+     md = files[0].md
+     arch = _arch_of(md)
+     names: dict[str, list[int]] = {}
+@@ -861,13 +883,19 @@ def analyse_set(files: list[FileInfo], siblings: list[str] | None = None, build_
+     sc = md.get("split.count")
+     if isinstance(sc, int) and sc > 1:
+         nos = sorted(f.md.get("split.no") for f in files)
+-        if nos != list(range(sc)):
+-            split["complete"] = False
+-            split["problems"].append("shards present: %s of %d" % ([n + 1 for n in nos if isinstance(n, int)], sc))
+         total = md.get("split.tensors.count")
+-        if isinstance(total, int) and total != len(names):
+-            split["complete"] = False
+-            split["problems"].append("split.tensors.count is %d, the shards hold %d" % (total, len(names)))
++        apart = None if (nos == list(range(sc)) and (not isinstance(total, int) or total == len(names))) \
++            else _shard_published_apart(others or [], sc, total, names)
++        if apart is not None:            # the shard is there, only under its own name: the set is complete, one file of it just stands beside the model
++            split["published_apart"] = {"file": os.path.basename(apart.name), "shard": (apart.md.get("split.no") or 0) + 1,
++                                        "tensors": len(apart.tensors), "size": apart.size}
++        else:
++            if nos != list(range(sc)):
++                split["complete"] = False
++                split["problems"].append("shards present: %s of %d" % ([n + 1 for n in nos if isinstance(n, int)], sc))
++            if isinstance(total, int) and total != len(names):
++                split["complete"] = False
++                split["problems"].append("split.tensors.count is %d, the shards hold %d" % (total, len(names)))
+     elif len(files) > 1:
+         split["problems"].append("several files but no split.count key")
+     rep["split"] = split
+@@ -1009,6 +1037,10 @@ def verdict(rep: dict, arch: str | None) -> dict:
+     # ---- split, projector
+     if not rep["split"]["complete"]:
+         blockers.append("split set incomplete: " + "; ".join(rep["split"]["problems"]))
++    elif rep["split"].get("published_apart"):
++        apart = rep["split"]["published_apart"]
++        notes.append("%s is shard %d of %d of this model, published under its own name (%d tensors, %.1f GB): the weights in the shards here are complete"
++                     % (apart["file"], apart["shard"], rep["split"]["count"], apart["tensors"], apart["size"] / 1e9))
+     for pr in rep["projectors"]:
+         if not pr["supported"]:
+             warnings.append("picture reader %s has projector type %r, not %s: pictures off (a new vision tower)" % (pr["file"], pr["projector_type"], pr["ours"]))
+@@ -1167,7 +1199,14 @@ def run(infos: list[FileInfo], build_tokenizer: bool = True) -> dict:
+             reps.append(drafter_report(s))
+             continue
+         pr = [projector_report(p) for p in projectors]
+-        reps.append(analyse_set(s, siblings=names, build_tokenizer=build_tokenizer, projectors=pr))
++        mine = {id(f) for f in s}
++        reps.append(analyse_set(s, siblings=names, build_tokenizer=build_tokenizer, projectors=pr,
++                                others=[f for f in models if id(f) not in mine]))
++    claimed = {(r.get("split") or {}).get("published_apart", {}).get("file") for r in reps} - {None}
++    for r in reps:                                  # a file another set already recognised as its shard published apart is not a model of its own
++        if r.get("files") and {os.path.basename(f["name"]) for f in r["files"]} <= claimed:
++            r["verdict"] = {"case": "-", "reading": "not a model of its own: another set here is this file's model, and this file is its shard", "path": None,
++                            "backends": [], "blockers": [], "warnings": [], "shape_fields_that_differ": [], "notes": []}
+     if not models:
+         reps = [{"architecture": "clip", "projectors": [projector_report(p) for p in projectors],
+                  "verdict": {"case": "-", "reading": "picture readers only: no model in this input", "blockers": [], "warnings": [], "notes": []}}]
+diff --git a/terminal/tools/test_qwen4_intake.py b/terminal/tools/test_qwen4_intake.py
+index bd0dcbe5..057bedb0 100644
+--- a/terminal/tools/test_qwen4_intake.py
++++ b/terminal/tools/test_qwen4_intake.py
+@@ -505,6 +505,31 @@ class SyntheticSets(unittest.TestCase):
+         self.assertEqual(r["verdict"]["case"], "C")
+         self.assertFalse(r["split"]["complete"])
+ 
++    def test_a_shard_published_under_its_own_name_is_not_a_blocker(self):
++        """The GSQ-RCO packs publish the n-gram table as a file of its own (ngram/<model>-ngram-BF16.gguf): no architecture, no tokenizer, and its header
++        says it is shard 2 of 2.  The model's shard 1 is then not an incomplete set; a table of ANOTHER model (which names another tensor total) is not taken."""
++        def apart(files):
++            md, n = files[0]["metadata"], len(files[0]["tensors"])
++            md["split.count"], md["split.no"], md["split.tensors.count"] = 2, 0, n + 1
++            files.append({"file": "ngram/Qwen4-35B-A3B-ngram-BF16.gguf",
++                          "metadata": {"split.count": 2, "split.no": 1, "split.tensors.count": n + 1},
++                          "tensors": [["per_layer_token_embd.weight", [128, 160003584], 30, 0]]})
++
++        def other_model_table(files):
++            apart(files)
++            files[-1]["metadata"]["split.tensors.count"] = 999_999
++        for mutate, complete in ((apart, True), (other_model_table, False)):
++            infos = [Q.read_local(p) for p in files_for("fn_unsloth_ud_q4_k_xl", "table-%s" % ("apart" if complete else "other"), mutate)]
++            reps = [s for s in Q.run(infos)["sets"] if s.get("architecture")]
++            with self.subTest(complete=complete):
++                v = reps[0]["verdict"]
++                self.assertEqual(reps[0]["split"]["complete"], complete, v["blockers"])
++                self.assertEqual(bool(reps[0]["split"].get("published_apart")), complete)
++                self.assertEqual(any("split set incomplete" in b for b in v["blockers"]), not complete, v["blockers"])
++                if complete:
++                    self.assertEqual(reps[0]["split"]["published_apart"]["file"], "Qwen4-35B-A3B-ngram-BF16.gguf")
++                    self.assertEqual([s["verdict"]["case"] for s in Q.run(infos)["sets"] if not s.get("architecture")], ["-"])
++
+     def test_qwen35_limits(self):
+         def wide(files):
+             files[0]["metadata"]["qwen35moe.attention.key_length"] = 128
+diff --git a/terminal/tools/test_setup_shape_build.py b/terminal/tools/test_setup_shape_build.py
+index 27d0bd80..408ddb05 100644
+--- a/terminal/tools/test_setup_shape_build.py
++++ b/terminal/tools/test_setup_shape_build.py
+@@ -67,6 +67,14 @@ class ShapeEngineBuild(unittest.TestCase):
+         self.assertIn("-DCMAKE_CUDA_ARCHITECTURES=89", cfg)
+         self.assertIn(f"-DCMAKE_CUDA_COMPILER={NVCC}", cfg)
+ 
++    def test_q4_lite_is_built_for_the_card_in_the_pc(self):
++        """q4_lite is the Strata engine at the q4_lite geometry (the Qwen4 GGUF builds, incl. the GSQ-RCO packs): the `strata`
++        target configured with -DSTRATA_GEOMETRY=q4_lite, code for the cards in the PC like the other shapes."""
++        cfg, _ = self.build(shape_engine.Q4_LITE_SHAPE, {"arch": 89, "archs": [89]}, cards=[card(0, 89)])
++        self.assertIn("-DSTRATA_GEOMETRY=q4_lite", cfg)
++        self.assertIn("-DCMAKE_CUDA_ARCHITECTURES=89", cfg)
++        self.assertIn(f"-DCMAKE_CUDA_COMPILER={NVCC}", cfg)
++
+     def test_every_usable_card_in_the_pc_gets_code(self):
+         cfg, _ = self.build(shape_engine.INKLING_SHAPE, {"arch": 86, "archs": [86]}, cards=[card(0, 86), card(1, 120, 32.0)])
+         self.assertIn("-DCMAKE_CUDA_ARCHITECTURES=86;120", cfg)

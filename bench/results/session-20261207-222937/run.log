@@ -1,0 +1,79 @@
+[2026-12-07 22:29:37 CST] == wait build / prep / download
+[2026-12-07 23:24:11 CST] all inputs ready
+[2026-12-07 23:24:11 CST] VRAM before: 19529 MiB, 20480 MiB
+[2026-12-07 23:24:11 CST] == start 8081 dflash2
+=== stopping 8080 ===
+stopped dflash2 8080
+launched pid 528281 profile dflash2 (log /home/yys/project/bigmodelproject/Strata-data/gsq/logs/strata-serve-gsq-dflash2-8081-20261207-232423.log)
+8081 ready: {"id": "chatcmpl-83e49e52f5df495c9d5d0c65", "object": "chat.completion", "created": 1796657278, "model": "qwen4-35b-a3b-gsq", "choices": [{"index": 0, "message": {"role": "assistant", "content": "OK."
+GSQ-RCO IQ3_XXS (dflash2) is serving on 0.0.0.0:8081
+[2026-12-07 23:28:04 CST] VRAM gsq-df2-idle: 17087 MiB, 20480 MiB
+[2026-12-07 23:28:04 CST] == bench gsq-df2
+MEDIAN chat {"prompt_tokens": 89, "completion_tokens": 512, "ttft_s": 1.02, "client_prefill_tps": 87.45, "client_decode_tps": 187.98, "srv_prefill_tps": 88.7, "srv_decode_tps": 187.8, "wall_s": 3.74, "vram_peak_mib": 17087}
+MEDIAN code {"prompt_tokens": 68, "completion_tokens": 512, "ttft_s": 0.19, "client_prefill_tps": 353.39, "client_decode_tps": 212.12, "srv_prefill_tps": 382.9, "srv_decode_tps": 211.8, "wall_s": 2.6, "vram_peak_mib": 17087}
+MEDIAN zh {"prompt_tokens": 70, "completion_tokens": 512, "ttft_s": 0.93, "client_prefill_tps": 75.58, "client_decode_tps": 171.86, "srv_prefill_tps": 77.3, "srv_decode_tps": 171.7, "wall_s": 3.9, "vram_peak_mib": 17087}
+MEDIAN doc4k {"prompt_tokens": 3934, "completion_tokens": 256, "ttft_s": 3.05, "client_prefill_tps": 1288.61, "client_decode_tps": 170.18, "srv_prefill_tps": 1298.5, "srv_decode_tps": 170.0, "wall_s": 4.64, "vram_peak_mib": 17137}
+MEDIAN doc32k {"prompt_tokens": 37282, "completion_tokens": 256, "ttft_s": 27.52, "client_prefill_tps": 1354.53, "client_decode_tps": 172.85, "srv_prefill_tps": 1327.4, "srv_decode_tps": 164.3, "wall_s": 27.26, "vram_peak_mib": 17142}
+DONE /home/yys/project/bigmodelproject/Strata-data/gsq/session-20261207-222937/bench-gsq-df2.json
+[2026-12-07 23:30:10 CST] VRAM gsq-df2-after: 17142 MiB, 20480 MiB
+[2026-12-07 23:30:10 CST] == quality gsq-df2
+zh-math stop 1.6 ## 解法（假设法）  **假设全是鸡：** - 脚数应为 35 × 2 = 70 只 - 实际多出 94 − 70 = 24 只脚 - 每把一只鸡换成兔，多 2 只脚 - 兔子 = 24 ÷ 2 = **12 只** - 鸡 = 35 −
+zh-idiom stop 2.0 **出处**：《吕氏春秋·察今》。楚国人渡江时剑掉入水中，他在船舷刻下记号，等船停了才按记号下水找剑，自然找不到。  **含义**：比喻办事拘泥成规、不知变通，无视形势已经改变。  **例句**：客户习惯早已改变，公司还沿用十年前的老套路做
+zh-fact stop 1.9 **四大发明：** 1. 造纸术 2. 印刷术（雕版及活字印刷） 3. 指南针 4. 火药  **两条河流的入海口：** - 长江 → 注入**东海**（在上海一带经长江口入海） - 黄河 → 注入**渤海**（在山东东营一带入海）
+zh-translate stop 2.0 **推荐译文：**  > Artificial intelligence is changing the way we work, but it also brings new challenges to privacy and emplo
+zh-logic stop 4.2 ## 设定  设甲、乙、丙三人的话分别为真（T）或假（F）。  - 甲：「乙说谎」 ⟹ 甲真 ⟺ 乙假 - 乙：「丙说谎」 ⟹ 乙真 ⟺ 丙假 - 丙：「甲和乙都说谎」 ⟹ 丙真 ⟺ （甲假 且 乙假）  ## 推理  **第一步：先假设丙
+code-brackets stop 1.4 ```python def is_valid(s):     """判断只含 ()[]{} 的字符串括号是否匹配。"""     pairs = {')': '(', ']': '[', '}': '{'}     stack = []  
+code-bug stop 5.8 ## 问题：可变对象作为默认参数  Python 的默认值**只在函数定义时求值一次**，而不是每次调用时重新创建。所以那个 `[]` 是同一个列表对象，在所有调用之间共享。  ```python def add_item(item, it
+code-sql stop 4.6 ## 方法一：窗口函数（推荐，MySQL 8+ / PostgreSQL / SQL Server / Oracle）  ```sql SELECT id, name, dept_id, salary FROM (     SELECT e
+QUALITY DONE /home/yys/project/bigmodelproject/Strata-data/gsq/session-20261207-222937/quality-gsq-df2.json
+stopped gsq 8081
+[2026-12-07 23:30:40 CST] == start 8081 nodf2
+launched pid 548663 profile nodf2 (log /home/yys/project/bigmodelproject/Strata-data/gsq/logs/strata-serve-gsq-nodf2-8081-20261207-233041.log)
+8081 ready: {"id": "chatcmpl-06adf1d5b2c14978b9d966a6", "object": "chat.completion", "created": 1796657525, "model": "qwen4-35b-a3b-gsq", "choices": [{"index": 0, "message": {"role": "assistant", "content": "OK."
+GSQ-RCO IQ3_XXS (nodf2) is serving on 0.0.0.0:8081
+[2026-12-07 23:32:11 CST] VRAM gsq-nodf2-idle: 16437 MiB, 20480 MiB
+[2026-12-07 23:32:11 CST] == bench gsq-nodf2
+MEDIAN chat {"prompt_tokens": 91, "completion_tokens": 512, "ttft_s": 1.06, "client_prefill_tps": 85.54, "client_decode_tps": 144.64, "srv_prefill_tps": 86.9, "srv_decode_tps": 144.6, "wall_s": 4.65, "vram_peak_mib": 16439}
+MEDIAN code {"prompt_tokens": 68, "completion_tokens": 512, "ttft_s": 0.21, "client_prefill_tps": 325.66, "client_decode_tps": 143.32, "srv_prefill_tps": 360.6, "srv_decode_tps": 143.3, "wall_s": 3.78, "vram_peak_mib": 16439}
+MEDIAN zh {"prompt_tokens": 70, "completion_tokens": 512, "ttft_s": 1.03, "client_prefill_tps": 57.52, "client_decode_tps": 139.02, "srv_prefill_tps": 69.0, "srv_decode_tps": 139.0, "wall_s": 4.8, "vram_peak_mib": 16439}
+MEDIAN doc4k {"prompt_tokens": 3933, "completion_tokens": 256, "ttft_s": 3.04, "client_prefill_tps": 1292.34, "client_decode_tps": 151.78, "srv_prefill_tps": 1303.4, "srv_decode_tps": 151.6, "wall_s": 4.73, "vram_peak_mib": 16487}
+MEDIAN doc32k {"prompt_tokens": 37282, "completion_tokens": 256, "ttft_s": 26.53, "client_prefill_tps": 1405.19, "client_decode_tps": 127.77, "srv_prefill_tps": 1288.9, "srv_decode_tps": 127.7, "wall_s": 28.53, "vram_peak_mib": 16488}
+DONE /home/yys/project/bigmodelproject/Strata-data/gsq/session-20261207-222937/bench-gsq-nodf2.json
+stopped gsq 8081
+[2026-12-07 23:34:33 CST] == start 8081 ctx262k
+launched pid 562169 profile ctx262k (log /home/yys/project/bigmodelproject/Strata-data/gsq/logs/strata-serve-gsq-ctx262k-8081-20261207-233434.log)
+8081 ready: {"id": "chatcmpl-45a0d914fc0c446782ed1b50", "object": "chat.completion", "created": 1796657743, "model": "qwen4-35b-a3b-gsq", "choices": [{"index": 0, "message": {"role": "assistant", "content": "OK."
+GSQ-RCO IQ3_XXS (ctx262k) is serving on 0.0.0.0:8081
+[2026-12-07 23:35:48 CST] VRAM gsq-ctx262k-idle: 17142 MiB, 20480 MiB
+[2026-12-07 23:35:48 CST] == ctx262k doc32k probe
+MEDIAN doc32k {"prompt_tokens": 37282, "completion_tokens": 256, "ttft_s": 26.5, "client_prefill_tps": 1407.06, "client_decode_tps": 152.44, "srv_prefill_tps": 1291.4, "srv_decode_tps": 152.2, "wall_s": 28.17, "vram_peak_mib": 17192}
+[2026-12-07 23:36:18 CST] == restore 8080
+stopped gsq 8081
+=== stopping whatever holds 8080 ===
+launched pid 569355 (log /home/yys/project/bigmodelproject/Strata-data/dflash2/logs/strata-serve-official-dflash2-8080-20261207-233625.log)
+8080 ready: {"id": "chatcmpl-576099d1bea147fcb4563707", "object": "chat.completion", "created": 1796658150, "model": "qwen4-35b-a3b-official", "choices": [{"index": 0, "message": {"role": "assistant", "content": 
+official Qwen4 + DFlash2 is serving on 0.0.0.0:8080
+[2026-12-07 23:42:31 CST] == verify 8080
+{"object": "list", "data": [{"id": "qwen4-35b-a3b-official", "object": "model", "created": 1796658149, "owned_by": "strata", "status": {"value": "loaded"}, "max_model_len": 229376, "context_length": 229376, "max_context_length": 229376, "limit": {"context": 229376, "output": 229368}, "meta": {"n_ctx": 229376, "llamaswap": {"max_output_tokens": 229368}}, "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]}, "aliases": ["qwen4-35b-a3b"]}, {"id": "qwen4-35b-a3b", "object": "model", "created": 1796658149, "owned_by": "strata", "status": {"value": "loaded"}, "max_model_len": 229376, "context_length": 229376, "max_context_length": 229376, "limit": {"context": 229376, "output": 229368}, "meta": {"n_ctx": 229376, "llamaswap": {"max_output_tokens": 229368}}, "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]}, "aliases": ["qwen4-35b-a3b"], "alias_of": "qwen4-35b-a3b-official"}]}
+{"id": "chatcmpl-a1735fe771914051bc5ccd01", "object": "chat.completion", "created": 1796658151, "model": "qwen4-35b-a3b", "choices": [{"index": 0, "message": {"role": "assistant", "content": "我是千问，由阿里巴巴集团自主研发的大语言模型，可以帮你回答问题、创作文字、逻辑推理、编写代码等，随时为你提供支持。", "reasoning_content": "The user asks in Chinese: \"Introduce yourself in one sentence.\" I should respond concisely, in one sentence, in Chinese.\n\nI'm Qwen, a large language model developed by Alibaba Group's Tongyi Lab. Let me give a one-sentence self-introduction.\n\nKeep it to one sentence as requested."}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 27, "completion_tokens": 99, "total_tokens": 126, "prompt_tokens_details": {"cached_tokens": 0}, "completion_tokens_details": {"reasoning_tokens": 68}}, "timings": {"cache_n": 0, "prompt_n": 27, "prompt_ms": 147.8, "prompt_per_token_ms": 5.474, "prompt_per_second": 182.7, "predicted_n": 99, "predicted_ms": 1215.8, "predicted_per_token_ms": 12.281, "predicted_per_second": 81.4, "draft_n": 98, "draft_n_accepted": 64}}
+[2026-12-07 23:42:32 CST] 8080 VERIFY OK
+[2026-12-07 23:42:32 CST] VRAM 8080-idle: 19420 MiB, 20480 MiB
+[2026-12-07 23:42:32 CST] == bench official8080
+MEDIAN chat {"prompt_tokens": 91, "completion_tokens": 512, "ttft_s": 7.17, "client_prefill_tps": 12.83, "client_decode_tps": 103.68, "srv_prefill_tps": 11.2, "srv_decode_tps": 103.7, "wall_s": 13.09, "vram_peak_mib": 19460}
+MEDIAN code {"prompt_tokens": 67, "completion_tokens": 512, "ttft_s": 0.24, "client_prefill_tps": 279.39, "client_decode_tps": 140.14, "srv_prefill_tps": 301.0, "srv_decode_tps": 140.0, "wall_s": 3.88, "vram_peak_mib": 19460}
+MEDIAN zh {"prompt_tokens": 68, "completion_tokens": 512, "ttft_s": 0.28, "client_prefill_tps": 240.25, "client_decode_tps": 92.23, "srv_prefill_tps": 258.6, "srv_decode_tps": 92.3, "wall_s": 5.82, "vram_peak_mib": 19460}
+MEDIAN doc4k {"prompt_tokens": 3933, "completion_tokens": 256, "ttft_s": 1.48, "client_prefill_tps": 2661.18, "client_decode_tps": 124.77, "srv_prefill_tps": 2712.3, "srv_decode_tps": 122.5, "wall_s": 3.68, "vram_peak_mib": 19510}
+MEDIAN doc32k {"prompt_tokens": 37280, "completion_tokens": 256, "ttft_s": 11.26, "client_prefill_tps": 3311.69, "client_decode_tps": 137.92, "srv_prefill_tps": 3297.0, "srv_decode_tps": 137.7, "wall_s": 13.11, "vram_peak_mib": 19510}
+DONE /home/yys/project/bigmodelproject/Strata-data/gsq/session-20261207-222937/bench-official8080.json
+[2026-12-07 23:46:25 CST] == quality 8080
+zh-math stop 2.2 ## 解法（假设法）  **假设全是鸡：** - 脚数应为 35 × 2 = 70 只 - 实际多出 94 − 70 = 24 只脚 - 每把一只鸡换成兔，脚多 2 只 → 兔 = 24 ÷ 2 = **12 只** - 鸡 = 35 − 
+zh-idiom stop 2.7 **出处**：《吕氏春秋·察今》。楚人渡江时剑落入水中，他在船舷上刻下记号，等船靠岸后从记号处下水捞剑，自然捞不到。  **含义**：比喻拘泥成规、不知变通，无视形势已经改变。  **例句**：用户的消费习惯早已改变，团队还照搬三年前的推广
+zh-fact stop 2.1 **四大发明：** 1. 造纸术 2. 印刷术（雕版及活字印刷） 3. 火药 4. 指南针  **两条母亲河的入海处：** - 长江：在上海注入**东海** - 黄河：在山东东营注入**渤海**
+zh-translate stop 2.8 **推荐译文：**  > Artificial intelligence is changing the way we work, but it also brings new challenges to privacy and emplo
+zh-logic stop 5.6 ## 结论  **乙说的是真话，甲和丙都在说谎。**  ## 推理过程  设三人的话分别为： - 甲：乙在说谎 - 乙：丙在说谎 - 丙：甲和乙都在说谎  **第一步：先假设丙说真话。**  若丙真，则甲、乙都在说谎。 但甲说谎意味着"乙在
+code-brackets stop -0.8 ```python def is_valid(s):     """判断只含 ()[]{} 的字符串括号是否匹配。"""     pairs = {')': '(', ']': '[', '}': '{'}     stack = []  
+code-bug stop 6.6 ## 问题：可变对象作为默认参数（mutable default argument）  ```python def add_item(item, items=[]):     items.append(item)     return it
+code-sql stop 4.6 ## 方案一：窗口函数（推荐，最通用）  ```sql SELECT id, name, dept_id, salary FROM (     SELECT e.*,            RANK() OVER (PARTITION BY
+QUALITY DONE /home/yys/project/bigmodelproject/Strata-data/gsq/session-20261207-222937/quality-8080.json
+[2026-12-07 23:46:51 CST] VRAM 8080-after: 19483 MiB, 20480 MiB
+[2026-12-07 23:46:51 CST] SESSION DONE /home/yys/project/bigmodelproject/Strata-data/gsq/session-20261207-222937

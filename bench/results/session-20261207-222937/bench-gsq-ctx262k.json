@@ -1,0 +1,103 @@
+{
+ "label": "gsq-ctx262k",
+ "port": 8081,
+ "started": "2026-12-07 23:35:48 CST",
+ "groups": {
+  "doc32k": {
+   "runs": [
+    {
+     "wall_s": 28.170337677001953,
+     "ttft_s": 26.49632453918457,
+     "usage": {
+      "prompt_tokens": 37282,
+      "completion_tokens": 256,
+      "total_tokens": 37538,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 256
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 37282,
+      "prompt_ms": 28868.8,
+      "prompt_per_token_ms": 0.774,
+      "prompt_per_second": 1291.4,
+      "predicted_n": 256,
+      "predicted_ms": 1681.9,
+      "predicted_per_token_ms": 6.57,
+      "predicted_per_second": 152.2,
+      "draft_n": 239,
+      "draft_n_accepted": 135
+     },
+     "chunks": 256,
+     "text_chars": 0,
+     "reasoning_chars": 1046,
+     "text_head": "",
+     "completion_tokens": 256,
+     "prompt_tokens": 37282,
+     "client_decode_tps": 152.43534683949792,
+     "client_prefill_tps": 1407.0630794420124,
+     "srv_prefill_tps": 1291.4,
+     "srv_decode_tps": 152.2,
+     "srv_prompt_n": 37282,
+     "srv_cache_n": 0
+    }
+   ],
+   "median": {
+    "prompt_tokens": 37282,
+    "completion_tokens": 256,
+    "ttft_s": 26.5,
+    "client_prefill_tps": 1407.06,
+    "client_decode_tps": 152.44,
+    "srv_prefill_tps": 1291.4,
+    "srv_decode_tps": 152.2,
+    "wall_s": 28.17,
+    "vram_peak_mib": 17192
+   }
+  }
+ },
+ "warmup": {
+  "wall_s": 1.6584382057189941,
+  "ttft_s": 1.3124418258666992,
+  "usage": {
+   "prompt_tokens": 89,
+   "completion_tokens": 64,
+   "total_tokens": 153,
+   "prompt_tokens_details": {
+    "cached_tokens": 0
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 64
+   }
+  },
+  "timings": {
+   "cache_n": 0,
+   "prompt_n": 89,
+   "prompt_ms": 1287.5,
+   "prompt_per_token_ms": 14.466,
+   "prompt_per_second": 69.1,
+   "predicted_n": 64,
+   "predicted_ms": 352.4,
+   "predicted_per_token_ms": 5.506,
+   "predicted_per_second": 181.6,
+   "draft_n": 61,
+   "draft_n_accepted": 37
+  },
+  "chunks": 64,
+  "text_chars": 0,
+  "reasoning_chars": 256,
+  "text_head": "",
+  "completion_tokens": 64,
+  "prompt_tokens": 89,
+  "client_decode_tps": 182.46845934839487,
+  "client_prefill_tps": 67.81252947438408,
+  "srv_prefill_tps": 69.1,
+  "srv_decode_tps": 181.6,
+  "srv_prompt_n": 89,
+  "srv_cache_n": 0
+ },
+ "finished": "2026-12-07 23:36:18 CST"
+}
