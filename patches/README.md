@@ -1,4 +1,40 @@
-# patches/：PR #8514 合入 Strata-dflash2 `6172a47b` 的结果
+# patches/：引擎补丁说明
+
+本目录包含两份补丁：
+
+1. **`strata-0230-3080opt.patch`**（当前推荐，2026-12-14）：基于 `Strata-gsq-0230`（提交 `884d957ed`，官方 `v0.2.30` 与本地 GSQ/DFlash2 合并结果），移植 RTX 3080（68 SM、sm_86）专项优化补丁，已在 `Strata-gsq-0230` 上通过 `git apply --check` 与 Release 编译验收（`strata 0.1.79`，`qsa_topk_policy_test: PASS`）。
+2. **`pr8514-merged-into-6172a47b.patch`**（历史基线，2026-12-07）：PR #8514 合入 `Strata-dflash2` `6172a47b` 的改动。
+
+---
+
+## 1. `strata-0230-3080opt.patch`（当前最佳版本）
+
+### 改动范围（12 个文件）
+
+- `engine/include/strata/core/qsa_topk_policy.hpp`（新增）：`STRATA_TOPK_SPLIT_AT` 阈值解析与自适应图选择策略。
+- `engine/tests/core/qsa_topk_policy_test.cpp`、`engine/tests/core/qsa_topk_graph_test.cpp`（新增）：策略单测与 CUDA 图回放测试。
+- `engine/src/core/verify.cpp`、`engine/include/strata/core/verify.hpp`：按 `pos0` 动态切换普通/分段 Top-K 图，并在显存不足时仅放弃可选分段图而不驱逐已有工作图。
+- `engine/src/kernels/cuda/qsa_select.cu`、`engine/include/strata/kernels/qsa_select.hpp`：导出 `qsa_try_split_topk`。
+- `engine/src/kernels/cuda/dflash2.cu`：新增 `STRATA_3080_DF2=1`（针对 68 SM Ampere 上的 `Q4_0` DFlash2 投影表：`qkv`/`out`/`select` 变体 `41`/`40`/`28`）。
+- `engine/src/kernels/cuda/native_mmvq.cu`：新增 `STRATA_3080_HEAD_IL=1`（针对 68 SM Ampere 上 `2048 -> 248320` 的 `Q6_K` 输出头、`ncols=5/6` 调整预取变体 `6`/`3`），补齐 `q4_opt.hpp` 和 `emulate.hpp` 头文件引用，并移除重复的 `g_tune_rows` 定义。
+- `engine/src/program/generate.cpp`：`graph_fits(T, pos0)` 与 `ver.prepare(T, no_vram, err, pos0)` 透传 `pos0`。
+- `engine/CMakeLists.txt`、`engine/cmake/strata_gpu_engine.cmake`：注册上述测试目标。
+
+### 应用方式
+
+在 `Strata-gsq-0230`（`884d957ed`）干净工作树上执行：
+
+```bash
+git checkout -b gsq-0230-3080opt 884d957ed
+git apply --check /path/to/qwen4-GSQ-3080/patches/strata-0230-3080opt.patch
+git apply /path/to/qwen4-GSQ-3080/patches/strata-0230-3080opt.patch
+```
+
+之后按 `scripts/build-0230-3080opt.sh` 使用 `-DSTRATA_WINDOW_MAX_T=64` 编译。
+
+---
+
+## 2. `pr8514-merged-into-6172a47b.patch`（2026-12-07 历史基线）
 
 ## 文件
 

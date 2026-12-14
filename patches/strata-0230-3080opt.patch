@@ -1,0 +1,705 @@
+diff --git a/engine/CMakeLists.txt b/engine/CMakeLists.txt
+index 3fe95516e..ade858e15 100644
+--- a/engine/CMakeLists.txt
++++ b/engine/CMakeLists.txt
+@@ -295,6 +295,9 @@ target_link_libraries(strata-dequant PRIVATE strata_artifact)
+ # this file is now nothing but the CLI entry point, and its inherited guard spells that as a "selftest"
+ target_compile_definitions(strata-dequant PRIVATE STRATA_DEQUANT_SELFTEST)
+ if(STRATA_BUILD_TESTS)
++  add_executable(qsa_topk_policy_test tests/core/qsa_topk_policy_test.cpp)
++  target_include_directories(qsa_topk_policy_test PRIVATE include)
++  add_test(NAME qsa_topk_policy_test COMMAND qsa_topk_policy_test)
+   add_executable(batch_telemetry_test src/core/batch_telemetry_test.cpp)
+   target_include_directories(batch_telemetry_test PRIVATE include)
+   add_test(NAME batch_telemetry_test COMMAND batch_telemetry_test)
+diff --git a/engine/cmake/strata_gpu_engine.cmake b/engine/cmake/strata_gpu_engine.cmake
+index 37ba784cb..7c88dafe3 100644
+--- a/engine/cmake/strata_gpu_engine.cmake
++++ b/engine/cmake/strata_gpu_engine.cmake
+@@ -1269,6 +1269,20 @@ if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
+   # the register kernel from the smallest prompt batch (the line gfx1151 moves to 4096 blocks): same ids at every case
+   add_test(NAME qsa_topk_parity_reg_always COMMAND qsa_topk_parity --selftest)
+   set_tests_properties(qsa_topk_parity_reg_always PROPERTIES ENVIRONMENT "STRATA_TOPK_REG_MIN_BLOCKS=0")
++  if(STRATA_ENABLE_CUDA AND NOT STRATA_HIP_GFX906)
++    # Single-row decode, the split kernel's last supported width, and the fallback beyond it.
++    foreach(rows IN ITEMS 1 16 17)
++      add_test(NAME qsa_topk_parity_split_${rows} COMMAND qsa_topk_parity 131072 ${rows} 3 262144 0)
++      set_tests_properties(qsa_topk_parity_split_${rows} PROPERTIES ENVIRONMENT "STRATA_TOPK_SPLIT=1;STRATA_QSA_CLUSTER=0")
++    endforeach()
++  endif()
++  if(STRATA_ENABLE_CUDA AND STRATA_GEOMETRY STREQUAL "q4_lite")
++    add_executable(qsa_topk_graph_test tests/core/qsa_topk_graph_test.cpp)
++    target_include_directories(qsa_topk_graph_test PRIVATE ${_strata_gpu_include_directories})
++    target_link_libraries(qsa_topk_graph_test PRIVATE strata_kernels ${_strata_gpu_runtime_target})
++    add_test(NAME qsa_topk_graph_test COMMAND qsa_topk_graph_test)
++    set_tests_properties(qsa_topk_graph_test PROPERTIES SKIP_RETURN_CODE 77)
++  endif()
+ 
+   # ---- P2.S4: the PLE n-gram hash, the IQ4_NL table read, and the PLE block ----
+   # `ngram.cpp` is host-only but lives in `strata_kernels` because `ple.cu` shares its geometry constants, and
+diff --git a/engine/include/strata/core/verify.hpp b/engine/include/strata/core/verify.hpp
+index a49960811..81da81d55 100644
+--- a/engine/include/strata/core/verify.hpp
++++ b/engine/include/strata/core/verify.hpp
+@@ -150,8 +150,8 @@ public:
+     }
+     /// --lookup-max-t: capture the T-token window graph now instead of on first use.  false with `no_vram` set: the
+     /// graph found no VRAM - nothing else changed, and a smaller window can run instead.  A layer split's stages
+-    /// keep the capture on first use (true, nothing done).
+-    bool prepare(int T, bool& no_vram, std::string& err);
++    /// keep the capture on first use (true, nothing done). The adaptive graph needs the same pos0 as run().
++    bool prepare(int T, bool& no_vram, std::string& err, int64_t pos0 = 0);
+     /// Diagnostics: row `t` of the last window's head logits (n_vocab floats) to the host. Valid after run().
+     bool copy_logits(int t, float* host) const;
+     int64_t vocab() const { return next_ ? next_->vocab() : n_vocab_; }
+@@ -817,6 +817,8 @@ private:
+     cudaGraphExec_t exec_nr_[2][strata::kernels::kVerifyLongT + 1] = {};   // #871: the doorbell variant of a stage that is all-resident otherwise
+     bool launched_[2][strata::kernels::kVerifyLongT + 1] = {}, launched_nr_[2][strata::kernels::kVerifyLongT + 1] = {};   ///< this graph has been launched once (early_ple_flag: a cold first launch raises the PLE flag first)
+     int sel_long_ = 0;
++    int64_t split_topk_at_ = 0;
++    int select_graph(int64_t pos0, int T, bool trace = true) const;
+     // fork 34a35db (STRATA_SIDE_MIXER=1): the GDN gates and the QSA indexer on a branch of the window's graph beside the
+     // mixer's projections, joined before the recurrence / the attention
+     cudaStream_t side_ = nullptr;
+diff --git a/engine/include/strata/kernels/qsa_select.hpp b/engine/include/strata/kernels/qsa_select.hpp
+index f4fa74197..ca41492b6 100644
+--- a/engine/include/strata/kernels/qsa_select.hpp
++++ b/engine/include/strata/kernels/qsa_select.hpp
+@@ -90,6 +90,14 @@ void qsa_block_topk(const float* scores, const int32_t* steps, int64_t nq, int64
+ /// build below sm_90, or a capacity whose keys do not fit one cluster's shared memory. Capturable.
+ bool qsa_block_topk_cluster(const float* scores, const int32_t* steps, int64_t nq, int64_t max_blocks, int64_t cap,
+                             const QsaShapes& s, int32_t* ids, void* stream);
++inline constexpr int kSplitTopkMaxQueries = 16;
++inline constexpr int kSplitTopkChunk = 2048, kSplitTopkMaxChunks = 512;
++inline constexpr bool qsa_split_capacity(int64_t blocks) {
++    return blocks >= 16384 && blocks <= kSplitTopkChunk * kSplitTopkMaxChunks;
++}
++/// Split each decode query across multiple CTAs. CUDA only. False means to fall back to qsa_block_topk.
++bool qsa_try_split_topk(const float* scores, const int32_t* steps, int64_t nq, int64_t max_blocks, int64_t cap,
++                        const QsaShapes& s, int32_t* ids, void* stream);
+ /// The original kernel (256 threads, one shared histogram, keys read from memory on every radix pass), for tests and
+ /// STRATA_TOPK_OLD=1: the same ids.
+ void qsa_block_topk_ref(const float* scores, const int32_t* steps, int64_t nq, int64_t max_blocks, int64_t cap,
+diff --git a/engine/src/core/verify.cpp b/engine/src/core/verify.cpp
+index dc3911ec4..39e150d82 100644
+--- a/engine/src/core/verify.cpp
++++ b/engine/src/core/verify.cpp
+@@ -52,6 +52,7 @@
+ #include "strata/kernels/native_router.hpp"
+ #ifdef STRATA_Q4_OPT
+ #include "strata/core/q4_opt.hpp"
++#include "strata/core/emulate.hpp"
+ #endif
+ #if !defined(STRATA_USE_HIP) && !defined(STRATA_HIP_GFX906) && !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_SYCL)
+ #include "strata/core/nv8211.hpp"
+@@ -107,6 +108,7 @@ bool nv8211_batch_wide() {
+ #include "strata/kernels/s2_expert_grouped.hpp"
+ #include "strata/kernels/sampler.hpp"
+ #include "strata/core/progress.hpp"
++#include "strata/core/qsa_topk_policy.hpp"
+ #include "strata/kernels/shared_expert.hpp"
+ #include "strata/kernels/verify_kernels.hpp"
+ #if !defined(STRATA_GPU_METAL)
+@@ -255,6 +257,40 @@ inline int64_t select_long_at() {
+     }();
+     return at;
+ }
++
++// The automatic split is opt-in and for a single Ada stage. A pinned choice always wins.
++inline int64_t ada_split_topk_at(int device, int64_t capacity) {
++#if defined(STRATA_Q4_OPT) && !defined(STRATA_USE_HIP) && !defined(__HIPCC__) && !defined(STRATA_HIP_GFX906) && !defined(STRATA_GPU_METAL)
++    const char* value = std::getenv("STRATA_TOPK_SPLIT_AT");
++    if (!value || !strata::core::q4_opt_enabled() || strata::emulated_cc()) return 0;
++    const int64_t at = qsa_split_threshold(value, capacity, std::getenv("STRATA_TOPK_SPLIT"),
++                                           std::getenv("STRATA_TOPK_OLD"), select_long_on());
++    if (!at) return 0;
++    int major = 0, minor = 0;
++    if (cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, device) != cudaSuccess ||
++        cudaDeviceGetAttribute(&minor, cudaDevAttrComputeCapabilityMinor, device) != cudaSuccess) {
++        (void) cudaGetLastError();
++        return 0;
++    }
++    if (major == 8 && minor == 9) return at;
++    int sms = 0;
++    if (major == 8 && minor == 6 && cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device) == cudaSuccess && sms == 68)
++        return at;
++    return 0;
++#else
++    (void) device;
++    (void) capacity;
++    return 0;
++#endif
++}
++
++inline bool trace_topk_split() {
++    static const bool on = [] {
++        const char* v = std::getenv("STRATA_TOPK_SPLIT_TRACE");
++        return v && v[0] == '1';
++    }();
++    return on;
++}
+ // 143-amdk: STRATA_QFUSE_HC - only the hyper-connection read writes its consumer's q8_1 image (not the GDN recurrence): gfx12 default (=0 / 1 forces off / on)
+ inline bool g_qfuse_hc() {
+ #if defined(STRATA_USE_HIP)
+@@ -1111,6 +1147,20 @@ bool Verifier::set_logit_bias(const std::vector<float>& bias, std::string& err)
+     return true;
+ }
+ 
++int Verifier::select_graph(int64_t pos0, int T, bool trace) const {
++    if (!split_topk_at_) return select_long_on() && pos0 + T >= select_long_at();
++    const int split = qsa_use_split_graph(split_topk_at_, pos0, T);
++    if (trace && trace_topk_split()) {
++        static thread_local int last = -1;
++        if (last != split) {
++            std::fprintf(stderr, "strata verify: topk graph=%d pos0=%lld T=%d at=%lld\n",
++                         split, (long long) pos0, T, (long long) split_topk_at_);
++            last = split;
++        }
++    }
++    return split;
++}
++
+ bool Verifier::init(const WeightTable& wt, const ModelGeometry& g, SessionState& ss, const VerifyHits& hits,
+                     const NativeHead* head, int max_t, std::string& err) {
+     g_diag_verifier.store(this);
+@@ -1196,6 +1246,14 @@ bool Verifier::init(const WeightTable& wt, const ModelGeometry& g, SessionState&
+     const strata::kernels::QsaShapes s = shapes_of(g);
+     cap_ = strata::kernels::qsa_selection_width(strata::kernels::kTopkMaxCells, s);
+     max_blocks_ = ss.qsa_states[ss.qsa_primary()].max_cells / s.idx_block + 2;
++    split_topk_at_ = 0;
++    if (lb_ == 0 && le_ == g.n_layers && !hand_in_ && !hand_out_ && !next_ &&
++        strata::kernels::qsa_split_capacity(max_blocks_)) {
++#ifdef STRATA_WITH_LOOP
++        if (!cyclic() && !strata::kernels::loop_adapter().loaded())
++#endif
++            split_topk_at_ = ada_split_topk_at(device_, ss.qsa_states[ss.qsa_primary()].max_cells);
++    }
+     attn_scratch_floats_ = (int64_t) strata::kernels::qsa_decode_attn_scratch_floats(cap_, s);
+ 
+     const uint64_t T = (uint64_t) max_t, N = (uint64_t) g.n_embd, HC = (uint64_t) g.hc, K = (uint64_t) ss.k;
+@@ -2943,7 +3001,7 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
+                         }
+                         return;
+                     }
+-                    if (sel_long_) {   // STRATA_SELECT_LONG: the long-context window graphs (the same ids)
++                    if (sel_long_ && !split_topk_at_) {   // STRATA_SELECT_LONG: the long-context window graphs (the same ids)
+                         qsa_block_scores_long(st.idx_pooled, st.idx_dead, qidx_ + tb * IQ * ID, step_ + tb * kStepCount, n,
+                                               max_blocks_, s, scores_ + (size_t) tb * max_blocks_, ns, -1);
+                         qsa_block_topk_long(scores_ + (size_t) tb * max_blocks_, step_ + tb * kStepCount, n, max_blocks_,
+@@ -2957,6 +3015,14 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
+                     }
+                     qsa_block_scores(st.idx_pooled, st.idx_dead, qidx_ + tb * IQ * ID, step_ + tb * kStepCount, n, max_blocks_,
+                                      s, scores_ + (size_t) tb * max_blocks_, ns);
++#if defined(STRATA_Q4_OPT) && !defined(STRATA_USE_HIP) && !defined(__HIPCC__) && !defined(STRATA_HIP_GFX906) && !defined(STRATA_GPU_METAL)
++                    if (sel_long_ && qsa_try_split_topk(scores_ + (size_t) tb * max_blocks_, step_ + tb * kStepCount, n,
++                                                        max_blocks_, cap_, s, sel_ + (size_t) tb * cap_, ns)) {
++                        if (trace_topk_split() && qi == 0 && tb == 0)
++                            std::fprintf(stderr, "strata verify: captured split topk T=%d rows=%d\n", T, (int) n);
++                        return;
++                    }
++#endif
+                     qsa_block_topk(scores_ + (size_t) tb * max_blocks_, step_ + tb * kStepCount, n, max_blocks_, cap_, s,
+                                    sel_ + (size_t) tb * cap_, ns);
+ #if !defined(STRATA_GPU_METAL)
+@@ -4510,6 +4576,23 @@ bool Verifier::capture(int T, std::string& err) {
+ #endif
+     const bool made = instantiate_evicting(exec_t, graph, {}, "verify: instantiate: ", err, T, iflags);
+     cudaGraphDestroy(graph);
++    if (!made && capture_oom_ && split_topk_at_ && sel_long_) {
++        // Drop only the optional linear graphs. Retry once using the ordinary bank.
++        std::fprintf(stderr, "strata verify: no VRAM for split top-k at T=%d, disabling adaptive top-k\n", T);
++        for (int t = 1; t <= max_t_; ++t) {
++            for (cudaGraphExec_t* e : {&exec_[1][t], &exec_nr_[1][t]})
++                if (*e != nullptr) {
++                    (void) cudaGraphExecDestroy(*e);
++                    *e = nullptr;
++                }
++            launched_[1][t] = launched_nr_[1][t] = false;
++        }
++        split_topk_at_ = 0;
++        sel_long_ = 0;
++        capture_oom_ = false;
++        err.clear();
++        return capture(T, err);
++    }
+     if (!made) return false;
+     const cudaError_t ue = cudaGraphUpload(exec_t, cs_);
+     const cudaError_t us = cudaStreamSynchronize(cs_);
+@@ -5041,7 +5124,7 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
+     if (!pre && pre_launch_ && !pre_launch_(cs_, err)) return false;   // (a prelaunched window's was served with the first stage's)
+     if (!pre) refresh_ar();
+     // STRATA_SELECT_LONG: the select kernels this window's context pays off with (the same on every stage)
+-    sel_long_ = select_long_on() && pos0 + T >= select_long_at() ? 1 : 0;
++    sel_long_ = select_graph(pos0, T);
+     if (!capture(T, err)) return false;
+     if (active_tree_ != nullptr) {
+         if (!capture_commit_tree(err)) return false;
+@@ -6798,6 +6881,12 @@ bool Verifier::instantiate_evicting(cudaGraphExec_t& ex, cudaGraph_t graph, cons
+     graphs_made_counter().fetch_add(1, std::memory_order_relaxed);
+     cudaGraphExec_t got = nullptr;
+     cudaError_t ie = cudaGraphInstantiate(&got, graph, flags);
++    // Never evict a working graph to instantiate the optional Ada variant.
++    if (ie == cudaErrorMemoryAllocation && keep_t > 0 && split_topk_at_ && sel_long_) {
++        capture_oom_ = true;
++        (void) cudaGetLastError();
++        return false;
++    }
+     int freed = 0;
+     for (bool evicted = true; ie == cudaErrorMemoryAllocation && evicted;) {
+         (void) cudaGetLastError();
+@@ -6835,17 +6924,20 @@ bool Verifier::instantiate_evicting(cudaGraphExec_t& ex, cudaGraph_t graph, cons
+     return true;
+ }
+ 
+-bool Verifier::prepare(int T, bool& no_vram, std::string& err) {
++bool Verifier::prepare(int T, bool& no_vram, std::string& err, int64_t pos0) {
+     no_vram = false;
+ #if defined(STRATA_GPU_METAL)
+     (void) T;
+     (void) err;
++    (void) pos0;
+     return true;
+ #else
+     if (T < 1 || T > max_t_) { err = "verify: window size out of range"; return false; }
+     if (next_ != nullptr || lb_ > 0) return true;
+     const OnDevice on_device(device_);
+     refresh_ar();
++    // A lookup can follow a window of another width or a different conversation.
++    if (split_topk_at_) sel_long_ = select_graph(pos0, T, false);
+     if ((ar_off_ ? exec_nr_[sel_long_][T] : exec_[sel_long_][T]) != nullptr) return true;
+     capture_oom_ = false;
+     if (capture(T, err)) return true;
+diff --git a/engine/src/kernels/cuda/dflash2.cu b/engine/src/kernels/cuda/dflash2.cu
+index d849250b8..e6ef34092 100644
+--- a/engine/src/kernels/cuda/dflash2.cu
++++ b/engine/src/kernels/cuda/dflash2.cu
+@@ -9,6 +9,10 @@
+ #include "strata/core/sm120_series.hpp"
+ #include "strata/core/nv8211.hpp"
+ #include "s26_tsum.cuh"
++#if defined(STRATA_Q4_OPT) && !defined(__HIPCC__) && !defined(STRATA_USE_HIP) && !defined(STRATA_GPU_METAL)
++#include "strata/core/q4_opt.hpp"
++#include "strata/core/emulate.hpp"
++#endif
+ 
+ #if !defined(__HIPCC__)
+ #include <cuda_bf16.h>
+@@ -1947,6 +1951,37 @@ bool df2_current_dev(int& dev) {
+     return true;
+ }
+ 
++#if defined(STRATA_Q4_OPT) && !defined(STRATA_GPU_METAL)
++// The 68-SM Ampere table applies only to measured Q4_0 draft block projections.
++// Keep explicit tuning, preferred Tensor Core calls and all other shapes unchanged.
++int df2_3080_q4(const Df2Mat* mats, int n, int n_in, int ncols) {
++    static const bool on = [] {
++        const char* v = std::getenv("STRATA_3080_DF2");
++        return v && v[0] == '1' && v[1] == '\0' && strata::core::q4_opt_enabled() && !strata::emulated_cc();
++    }();
++    if (!on || n < 1 || n > 3) return 0;
++    struct Rule { int in, cols, out0, out1, out2, variant; };
++    constexpr Rule rules[] = {
++        {2048, 8, 2048, 256, 256, 41},  // qkv
++        {2048, 8, 2048, -1, -1, 40},  // out
++        {2048, 7, 256, -1, -1, 28},  // select
++    };
++    for (const Rule& r : rules) {
++        if (r.in != n_in || r.cols != ncols || r.out0 != mats[0].n_out ||
++            r.out1 != (n > 1 ? mats[1].n_out : -1) || r.out2 != (n > 2 ? mats[2].n_out : -1)) continue;
++        int dev = 0;
++        if (!df2_current_dev(dev)) return 0;
++        static strata::core::PerDeviceFlag<> eligible;
++        return eligible.get(dev, [](int d) {
++            cudaDeviceProp p{};
++            if (cudaGetDeviceProperties(&p, d) != cudaSuccess) { (void) cudaGetLastError(); return false; }
++            return p.major == 8 && p.minor == 6 && p.multiProcessorCount == 68;
++        }) ? r.variant : 0;
++    }
++    return 0;
++}
++#endif
++
+ bool df2_dev_is_sm80_plus(int dev) {
+     static strata::core::PerDeviceFlag<> sm80_dev;
+     return sm80_dev.get(dev, [](int d) {
+@@ -2253,7 +2288,11 @@ void df2_gemm(const Df2Mat* mats, int n, const void* xq, const float* xd, int n_
+ #endif
+     if (mats[0].q4) {   // the Q4_0 pack: 4 warps a block when the rows allow, else 2; the rows-a-warp variants (bitwise the same results) by matrix size
+         static const int tune4 = [] { const char* e = std::getenv("STRATA_DF2_GEMM4"); return e ? std::atoi(e) : 0; }();   // 0: the table; 1: 8 rows a warp as before; 10 and up: that variant for every matrix (bench / A/B)
+-        int v4 = g_gemm_variant != 0 ? g_gemm_variant : tune4 >= 10 ? tune4 : tune4 != 0 ? 1 : DF2_Q4_AUTO(rows);
++        int v4 = g_gemm_variant != 0 ? g_gemm_variant : tune4 >= 10 ? tune4 : tune4 != 0 ? 1 : 0;
++#if defined(STRATA_Q4_OPT) && !defined(STRATA_USE_HIP) && !defined(__HIPCC__) && !defined(STRATA_GPU_METAL)
++        if (!v4) v4 = df2_3080_q4(mats, n, n_in, ncols);
++#endif
++        if (!v4) v4 = DF2_Q4_AUTO(rows);
+ #define DF2_ROWS4_CASE(V, W, R, U) case V: launch_pdl(gemm4_rows_kernel<W, R, U>, dim3((rows / 8) * (8 / R) / W), dim3(W * 32), 0, st, segs, xqp, xd, n_in, ncols); break;
+         switch (v4) {
+             DF2_ROWS4_CASE(10, 4, 4, 2)
+diff --git a/engine/src/kernels/cuda/native_mmvq.cu b/engine/src/kernels/cuda/native_mmvq.cu
+index 9b8b313a5..acc9ffb7f 100644
+--- a/engine/src/kernels/cuda/native_mmvq.cu
++++ b/engine/src/kernels/cuda/native_mmvq.cu
+@@ -1,3 +1,7 @@
++#if defined(STRATA_Q4_OPT)
++#include "strata/core/q4_opt.hpp"
++#include "strata/core/emulate.hpp"
++#endif
+ // Adapted from llama.cpp 3cf03257f219afbe7334045ff7c6a06ac68c627d:
+ // ggml/src/ggml-cuda/{quantize.cu,vecdotq.cuh,mmvq.cu,common.cuh}
+ // and ggml/src/ggml-common.h. See docs/native-mmvq.md for exact scope.
+@@ -2480,10 +2484,45 @@ void launch_il(const void* weights, const void* x_il, float* y, int n_in, int n_
+     }
+ }
+ 
++int g_tune_rows = 0;   // native_mmvq_il_tune (tests, benchmarks): rows a warp for every shape (0: the table)
++#if defined(STRATA_Q4_OPT) && !defined(__HIPCC__) && !defined(STRATA_USE_HIP) && !defined(STRATA_GPU_METAL)
++// The regular Q4 table already selects two rows per warp here. Keep that layout and change the prefetch variant only.
++bool head_il_3080() {
++    static const bool enabled = [] {
++        const char* v = std::getenv("STRATA_3080_HEAD_IL");
++        const char* wide = std::getenv("STRATA_MMVQ_IL_WIDE");
++        return v && std::strcmp(v, "1") == 0 && (!wide || wide[0] != '0') &&
++               !strata::emulated_cc() && strata::core::q4_opt_enabled();
++    }();
++    if (!enabled || g_tune_rows != 0 || g_il_pf >= 0) return false;
++    int dev = -1;
++    if (cudaGetDevice(&dev) != cudaSuccess) { (void) cudaGetLastError(); return false; }
++    static thread_local int last = -1;
++    static thread_local bool matched = false;
++    if (dev != last) {
++        int sms = 0;
++        if (cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev) != cudaSuccess) {
++            (void) cudaGetLastError();
++            return false;
++        }
++        last = dev;
++        matched = sms == 68;  // il_pf_86_q4 already requires compute capability 8.6
++    }
++    return matched;
++}
++#endif
++
+ template <typename I>
+ void launch_il_rows(int r, const void* weights, const void* x_il, float* y, int n_in, int n_out, int ncols, cudaStream_t s) {
+     int pf_rows = 0;
+-    const int pf = il_pf_for(I::F::TYPE, ncols, n_out, &pf_rows);
++    int pf = il_pf_for(I::F::TYPE, ncols, n_out, &pf_rows);
++#if defined(STRATA_Q4_OPT) && !defined(__HIPCC__) && !defined(STRATA_USE_HIP) && !defined(STRATA_GPU_METAL)
++    if constexpr (std::is_same_v<I, IlQ6K>) {
++        if (pf == 0 && pf_rows == 2 && n_in == 2048 && n_out == 248320 &&
++            (ncols == 5 || ncols == 6) && head_il_3080())
++            pf = ncols == 5 ? 6 : 3;
++    }
++#endif
+     if (pf_rows != 0) r = pf_rows;   // the pf table measured its rows with its kernel
+     if (ncols > 4 && r == 4) r = 2;   // 5..8 columns: 1 or 2 rows a warp
+     switch (r) {
+@@ -4276,7 +4315,6 @@ int il_pf_table(int type, int ncols, int n_out) {
+     }
+     return 0;
+ }
+-int g_tune_rows = 0;   // native_mmvq_il_tune (tests, benchmarks): rows a warp for every shape (0: the table)
+ bool il_pf_default_on(int type, int ncols) {
+     if (g_tune_rows != 0 || il_cc() != 1201 || strata::qwen_defaults_026() || !strata::sm120_series() || !strata::nv8211_current()) return false;
+     static const bool own120 = il_env_on("STRATA_MMVQ_IL_120");
+diff --git a/engine/src/kernels/cuda/qsa_select.cu b/engine/src/kernels/cuda/qsa_select.cu
+index ea8d1dc54..a41f4d57b 100644
+--- a/engine/src/kernels/cuda/qsa_select.cu
++++ b/engine/src/kernels/cuda/qsa_select.cu
+@@ -3729,7 +3729,7 @@ bool qsa_block_topk_cluster(const float* scores, const int32_t* steps, int64_t n
+ // digit from the complete histogram with block_topk_kernel's rule (the largest digit whose cells at or above it reach
+ // the width; 0 when none) - pure functions of integer counts, so every CTA finds the same digit, and the threshold,
+ // `above` and the emitted cells are block_topk_kernel's: identical ids.  STRATA_TOPK_SPLIT=0 keeps the wide kernel.
+-constexpr int SP_T = 256, SP_W = SP_T / 32, SP_CH = 2048, SP_MAXQ = 16, SP_MAXCH = 512;
++constexpr int SP_T = 256, SP_W = SP_T / 32, SP_CH = kSplitTopkChunk, SP_MAXQ = kSplitTopkMaxQueries, SP_MAXCH = kSplitTopkMaxChunks;
+ __device__ int g_sp_hist[SP_MAXQ][4][256];
+ __device__ int g_sp_state[5][SP_MAXQ][2];          // after p digits: prefix, above
+ __device__ int g_sp_cnt[SP_MAXQ][SP_MAXCH][2];     // per chunk: cells above the threshold, cells at it
+@@ -4195,6 +4195,17 @@ bool topk_sample_on() {
+ }
+ #endif
+ 
++#if !defined(__HIPCC__)
++bool qsa_try_split_topk(const float* scores, const int32_t* steps, int64_t nq, int64_t max_blocks, int64_t cap,
++                        const QsaShapes& s, int32_t* ids, void* stream) {
++    if (!qsa_split_capacity(max_blocks) || s.idx_block != R || cap < qsa_selection_width(kTopkMaxCells, s)) return false;
++    if (!qsa_block_topk_split(scores, steps, nq, max_blocks, cap, ids, (cudaStream_t) stream)) return false;
++    const cudaError_t e = cudaGetLastError();
++    if (e != cudaSuccess) { std::fprintf(stderr, "qsa_block_topk (split): %s\n", cudaGetErrorString(e)); std::exit(1); }
++    return true;
++}
++#endif
++
+ void qsa_block_topk(const float* scores, const int32_t* steps, int64_t nq, int64_t max_blocks, int64_t cap,
+                     const QsaShapes& s, int32_t* ids, void* stream, int64_t active_blocks) {
+     // keys in registers when every query's blocks fit (contexts up to ~135K cells), else (CUDA) the same threads
+@@ -4213,13 +4224,9 @@ void qsa_block_topk(const float* scores, const int32_t* steps, int64_t nq, int64
+ #endif
+ #if !defined(__HIPCC__)
+     // Turing decode (a window's few queries, no block count): the split kernels above; the same ids
+-    if (!old && active_blocks <= 0 && max_blocks >= 16384 && s.idx_block == R &&
+-        cap >= qsa_selection_width(kTopkMaxCells, s) && topk_split_device() &&
+-        qsa_block_topk_split(scores, steps, nq, max_blocks, cap, ids, (cudaStream_t) stream)) {
+-        const cudaError_t e = cudaGetLastError();
+-        if (e != cudaSuccess) { std::fprintf(stderr, "qsa_block_topk (split): %s\n", cudaGetErrorString(e)); std::exit(1); }
++    if (!old && active_blocks <= 0 && max_blocks >= 16384 && topk_split_device() &&
++        qsa_try_split_topk(scores, steps, nq, max_blocks, cap, s, ids, stream))
+         return;
+-    }
+ #endif
+     // the blocks a query can have: the call's active count when the caller knows it (the prompt path), else the capacity.
+     // Decode (no count) keeps the capacity rule and the original register width: nothing changes there.
+diff --git a/engine/src/program/generate.cpp b/engine/src/program/generate.cpp
+index 9f06c01b5..650293ef7 100644
+--- a/engine/src/program/generate.cpp
++++ b/engine/src/program/generate.cpp
+@@ -17986,10 +17986,10 @@ int main(int argc, char** argv) {
+         // --lookup-max-t: a lookup window's graph is captured before its round; a size whose graph finds no VRAM is
+         // dropped for good (the policy never picks it again) and the round takes the next smaller allowed size.
+         // -1: a capture failed for another reason (err says why).
+-        auto graph_fits = [&](int t) -> int {
++        auto graph_fits = [&](int t, int64_t pos0) -> int {
+             while (t > 1) {
+                 bool no_vram = false;
+-                if (ver.prepare(t, no_vram, err)) return t;
++                if (ver.prepare(t, no_vram, err, pos0)) return t;
+                 if (!no_vram) return -1;
+                 policy.disable(t);
+                 std::fprintf(stderr, "strata serve: no VRAM for the %d-token window graph: that size is dropped, "
+@@ -22433,7 +22433,7 @@ int main(int argc, char** argv) {
+                     // --lookup-max-t: the prompt's windows take the allowed sizes too (each size is a graph of its own);
+                     // one whose graph finds no VRAM is dropped as in decode
+                     if (o.lookup_max_t > 0) {
+-                        T = graph_fits(policy.fit(T));
++                        T = graph_fits(policy.fit(T), q);
+                         if (T < 0) { e = err; return false; }
+                     }
+                     for (int t = 0; t < T; ++t) {
+@@ -24927,7 +24927,7 @@ int main(int argc, char** argv) {
+                                 }
+                             }
+                             if (pk.lookup && !trace_nopick && o.lookup_max_t > 0) {   // --lookup-max-t: a size whose window graph fits
+-                                const int t = graph_fits(T);
++                                const int t = graph_fits(T, p);
+                                 if (t < 0) { std::printf("ERR %s\n", err.c_str()); return 1; }
+                                 T = t;
+                             }
+@@ -24939,7 +24939,7 @@ int main(int argc, char** argv) {
+                                 T = s; from_sfx = true; sfx_pad = s - 1; sfx_match = 0;
+                                 for (int i = 0; i < s - 1; ++i) sbuf[(size_t) i] = drafts[0];
+                                 if (o.lookup_max_t > 0) {   // --lookup-max-t: a size whose window graph fits
+-                                    const int t = graph_fits(T);
++                                    const int t = graph_fits(T, p);
+                                     if (t < 0) { std::printf("ERR %s\n", err.c_str()); return 1; }
+                                     T = t;
+                                 }
+@@ -24951,7 +24951,7 @@ int main(int argc, char** argv) {
+                     sfx.propose(S_look - 1, sbuf.data());
+                     T = dfr_T; from_sfx = true; sfx_match = dfr_match;
+                     if (o.lookup_max_t > 0) {
+-                        const int t = graph_fits(T);
++                        const int t = graph_fits(T, p);
+                         if (t < 0) { std::printf("ERR %s\n", err.c_str()); return 1; }
+                         T = t;
+                     }
+@@ -24973,7 +24973,7 @@ int main(int argc, char** argv) {
+                         chain_n = policy.chain(T, p_mtp, chain_n, cm);
+                     }
+                     if (chain_n > 0 && o.lookup_max_t > 0) {
+-                        const int t = graph_fits(T + chain_n);
++                        const int t = graph_fits(T + chain_n, p);
+                         if (t < 0) { std::printf("ERR %s\n", err.c_str()); return 1; }
+                         chain_n = std::max(0, t - T);
+                     }
+diff --git a/engine/include/strata/core/qsa_topk_policy.hpp b/engine/include/strata/core/qsa_topk_policy.hpp
+new file mode 100644
+index 000000000..f2278b418
+--- /dev/null
++++ b/engine/include/strata/core/qsa_topk_policy.hpp
+@@ -0,0 +1,27 @@
++// Host policy for the verifier's optional split top-k graph. Device eligibility is checked at init.
++#pragma once
++
++#include "strata/kernels/qsa_select.hpp"
++
++#include <charconv>
++#include <cstdint>
++#include <cstring>
++
++namespace strata::core {
++
++// Both values of an explicit STRATA_TOPK_SPLIT pin the existing dispatch.
++inline int64_t qsa_split_threshold(const char* value, int64_t capacity, const char* split, const char* old,
++                                   bool select_long) {
++    if (!value || split || old || select_long) return 0;
++    const char* end = value + std::strlen(value);
++    int64_t at = 0;
++    const auto parsed = std::from_chars(value, end, at);
++    if (parsed.ec != std::errc{} || parsed.ptr != end || at <= 0 || at > capacity) return 0;
++    return at;
++}
++
++inline bool qsa_use_split_graph(int64_t at, int64_t pos0, int T) {
++    return at > 0 && pos0 >= 0 && T > 0 && T <= strata::kernels::kSplitTopkMaxQueries && pos0 >= at - T;
++}
++
++}  // namespace strata::core
+diff --git a/engine/tests/core/qsa_topk_graph_test.cpp b/engine/tests/core/qsa_topk_graph_test.cpp
+new file mode 100644
+index 000000000..590c70ab4
+--- /dev/null
++++ b/engine/tests/core/qsa_topk_graph_test.cpp
+@@ -0,0 +1,103 @@
++// Replay both CUDA top-k graphs with changing steps and scores, including a return to a short conversation.
++#include "strata/core/qsa_topk_policy.hpp"
++#include <cuda_runtime.h>
++
++#include <cstdio>
++#include <cstdlib>
++#include <random>
++#include <vector>
++
++namespace k = strata::kernels;
++
++namespace {
++void check(cudaError_t e) {
++    if (e != cudaSuccess) {
++        std::fprintf(stderr, "qsa_topk_graph_test: %s\n", cudaGetErrorString(e));
++        std::exit(1);
++    }
++}
++
++bool replay(int width) {
++    constexpr int64_t capacity = 1003520, threshold = 49152;
++    const k::QsaShapes s = k::qsa_real_shapes();
++    const int64_t blocks = capacity / s.idx_block + 2;
++    const int64_t cap = k::qsa_selection_width(k::kTopkMaxCells, s);
++    std::vector<float> scores(width * blocks);
++    std::vector<int32_t> steps(width * k::kStepCount), want(width * cap), got(width * cap);
++    const size_t bytes = got.size() * sizeof(int32_t);
++    float* ds = nullptr;
++    int32_t *st = nullptr, *ref = nullptr, *ids = nullptr;
++    check(cudaMalloc(&ds, scores.size() * sizeof(float)));
++    check(cudaMalloc(&st, steps.size() * sizeof(int32_t)));
++    check(cudaMalloc(&ref, bytes));
++    check(cudaMalloc(&ids, bytes));
++    cudaStream_t stream;
++    check(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
++    cudaGraphExec_t exec[2] = {};
++    std::mt19937 rng(123);
++    bool ok = true;
++    for (int end : {49151, 49152, 1000000, 8192}) {
++        const bool split = strata::core::qsa_use_split_graph(threshold, end - width, width);
++        if (split != (end >= threshold && width <= 16)) ok = false;
++        if (!exec[split]) {
++            check(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
++            if (split) {
++                if (!k::qsa_try_split_topk(ds, st, width, blocks, cap, s, ids, stream)) {
++                    std::fprintf(stderr, "split capture refused at width %d\n", width);
++                    std::exit(1);
++                }
++            } else {
++                k::qsa_block_topk(ds, st, width, blocks, cap, s, ids, stream);
++            }
++            cudaGraph_t graph;
++            check(cudaStreamEndCapture(stream, &graph));
++            check(cudaGraphInstantiate(&exec[split], graph, 0));
++            check(cudaGraphDestroy(graph));
++        }
++        for (int row = 0; row < width; ++row) {
++            const int pos = end - width + row;
++            int32_t* p = steps.data() + row * k::kStepCount;
++            p[k::kStepPos] = pos;
++            p[k::kStepNKv] = pos + 1;
++            p[k::kStepNBid] = (pos + 1) / s.idx_block;
++            p[k::kStepWidth] = (int) k::qsa_selection_width(pos + 1, s);
++        }
++        check(cudaMemcpyAsync(st, steps.data(), steps.size() * sizeof(int32_t), cudaMemcpyHostToDevice, stream));
++        for (int levels : {0, 64, 1}) {
++            std::uniform_real_distribution<float> uniform(-1, 1);
++            for (float& v : scores) v = levels ? float(rng() % levels) : uniform(rng);
++            for (int row = 0; row < width && levels != 1; ++row) {
++                const int32_t* p = steps.data() + row * k::kStepCount;
++                if (p[k::kStepNKv] % s.idx_block) scores[row * blocks + p[k::kStepNBid]] = 1e9f;
++            }
++            check(cudaMemcpyAsync(ds, scores.data(), scores.size() * sizeof(float), cudaMemcpyHostToDevice, stream));
++            check(cudaMemsetAsync(ids, 0xff, bytes, stream));
++            check(cudaMemsetAsync(ref, 0xfe, bytes, stream));
++            k::qsa_block_topk_ref(ds, st, width, blocks, cap, s, ref, stream);
++            check(cudaGraphLaunch(exec[split], stream));
++            check(cudaStreamSynchronize(stream));
++            check(cudaMemcpy(want.data(), ref, bytes, cudaMemcpyDeviceToHost));
++            check(cudaMemcpy(got.data(), ids, bytes, cudaMemcpyDeviceToHost));
++            if (got != want) {
++                std::fprintf(stderr, "top-k mismatch: end=%d width=%d levels=%d split=%d\n", end, width, levels, split);
++                ok = false;
++            }
++        }
++        std::printf("end=%d width=%d split=%d cumulative=%s\n", end, width, split, ok ? "pass" : "fail");
++    }
++    for (auto e : exec) if (e) check(cudaGraphExecDestroy(e));
++    check(cudaStreamDestroy(stream));
++    check(cudaFree(ds));
++    check(cudaFree(st));
++    check(cudaFree(ref));
++    check(cudaFree(ids));
++    return ok;
++}
++}  // namespace
++
++int main() {
++    cudaDeviceProp prop{};
++    if (cudaGetDeviceProperties(&prop, 0) != cudaSuccess || prop.major != 8 || (prop.minor != 9 && !(prop.minor == 6 && prop.multiProcessorCount == 68))) return 77;
++    for (int width : {1, 8, 16, 17}) if (!replay(width)) return 1;
++    return 0;
++}
+diff --git a/engine/tests/core/qsa_topk_policy_test.cpp b/engine/tests/core/qsa_topk_policy_test.cpp
+new file mode 100644
+index 000000000..4ee04eb4f
+--- /dev/null
++++ b/engine/tests/core/qsa_topk_policy_test.cpp
+@@ -0,0 +1,44 @@
++// Host-only checks for the verifier's graph selection. qsa_topk_parity checks the device's selected ids.
++#include "strata/core/qsa_topk_policy.hpp"
++
++#include <cstdio>
++#include <cstdlib>
++
++using namespace strata::core;
++
++namespace {
++void check(bool value, const char* description) {
++    if (!value) { std::fprintf(stderr, "FAIL: %s\n", description); std::exit(1); }
++}
++}  // namespace
++
++int main() {
++    constexpr int64_t capacity = 131072;
++    const char* invalid[] = {nullptr, "", "0", "-1", "1024k", " 65536", "131073", "9223372036854775808"};
++    for (const char* value : invalid)
++        check(qsa_split_threshold(value, capacity, nullptr, nullptr, false) == 0, "unset or invalid threshold");
++    check(qsa_split_threshold("131072", capacity, nullptr, nullptr, false) == capacity, "threshold at capacity");
++    check(qsa_split_threshold("65536", capacity, "0", nullptr, false) == 0, "split pinned off");
++    check(qsa_split_threshold("65536", capacity, "1", nullptr, false) == 0, "split pinned on");
++    check(qsa_split_threshold("65536", capacity, nullptr, "1", false) == 0, "reference kernel wins");
++    check(qsa_split_threshold("65536", capacity, nullptr, nullptr, true) == 0, "long select wins");
++
++    const int64_t at = qsa_split_threshold("65536", capacity, nullptr, nullptr, false);
++    check(at == 65536, "valid threshold");
++    check(!qsa_use_split_graph(0, capacity - 1, 1), "off by default");
++    check(!qsa_use_split_graph(at, at - 17, 16), "last cell below threshold");
++    check(qsa_use_split_graph(at, at - 16, 16), "16 rows reach threshold exactly");
++    check(!qsa_use_split_graph(at, at - 16, 17), "17 rows keep the original graph above threshold");
++    check(qsa_use_split_graph(at, capacity - 1, 1), "single-row decode above threshold");
++    check(!qsa_use_split_graph(at, 0, 1), "return to a short context");
++    check(!qsa_use_split_graph(at, capacity, 0), "empty window");
++    check(qsa_use_split_graph(49152, 999992, 8), "million-cell decode");
++    check(!qsa_use_split_graph(49152, 999983, 17), "wide window stays ordinary even if recorded in groups");
++    using strata::kernels::qsa_split_capacity;
++    check(!qsa_split_capacity(16383) && qsa_split_capacity(16384), "minimum split capacity");
++    check(qsa_split_capacity(1048576) && !qsa_split_capacity(1048577), "split scratch capacity");
++    check(!qsa_use_split_graph(1, -1, 3), "negative start");
++    check(qsa_use_split_graph(INT64_MAX, INT64_MAX - 2, 4), "threshold arithmetic is safe");
++    std::puts("qsa_topk_policy_test: PASS");
++    return 0;
++}

@@ -1,559 +1,222 @@
 # qwen4-GSQ-3080
 
-GSQ-RCO IQ3_XXS（ISTA-DASLab）在 cole007 的 RTX 3080 20GB（sm_86）上用 Strata 部署、压测，并切换为默认服务的完整记录。仓库包含部署文档、启动参数、启动和转换脚本、压测原始数据，以及合并后的 Strata-gsq 完整源码快照。
+本仓库记录在单张 **RTX 3080 20 GB（sm_86，Windows + WSL2 Ubuntu-24.04）** 上用 Strata 部署 **Qwen4-35B-A3B GSQ-RCO** 的最优配置、补丁、脚本与实测数据。通过合并 `v0.2.30`（`strata 0.1.79`）、68-SM 专项内核补丁、`Q8_0` PLE 表、`Q4_0 sel4` DFlash2 裁剪词表和 WSL2 WDDM 显存边界校准（`--kv-resident 196608`），服务同时保留 `327,680` 上下文和全部 `10,240 / 10,240` 专家常驻显存（零门铃图）。
 
-日期：2026-12-07（PST）。机器：cole007，Windows + WSL Ubuntu-24.04，用户 yys，RTX 3080 20GB（sm_86），128GB 内存，CUDA 13.0（nvcc V13.0.88），驱动 610.88。
+更新日期：2026-12-14（UTC+8）。初版（2026-12-07，`Strata-gsq 25745511`、`int8 KV`、`BF16 PLE`）归档在 [docs/2026-12-07-initial-iq3xxs.md](docs/2026-12-07-initial-iq3xxs.md)。
 
-## 目录
+## 1. 适用前提与硬件环境
 
-```
+以下参数和结果均在 `cole007` 上实测得到，换机时需核对显存可用量、内存与散热：
+
+| 项目 | 实测值 |
+|---|---|
+| GPU | 单卡 NVIDIA GeForce RTX 3080 **20 GB**（20,480 MiB，sm_86，68 SM），普通 10 GB / 12 GB 版不适用 |
+| 驱动 / CUDA | Driver `610.88`，CUDA `13.0`（`/usr/local/cuda-13.0`） |
+| 功耗墙 / PCIe | `230 W` 上限（板卡默认 `320 W`，因满载温度达 `80–83 °C` 不建议解锁），`PCIe Gen3 x16` |
+| CPU | 双路 Intel Xeon E5-2678 v3 @ 2.50GHz（2×12C/24T，共 48 逻辑线程）；启动脚本用 `taskset -c 0-23` 锁单颗 CPU |
+| 系统内存 | WSL 可见 `98 GiB`（宿主机 `128 GB`），Swap `32 GiB` |
+| 系统 | Windows + WSL2 Ubuntu-24.04（WDDM 模式，桌面会额外占用约 `0.7–1.0 GiB` 显存） |
+
+## 2. 仓库目录
+
+```text
 qwen4-GSQ-3080/
-├── README.md                      本文档
-├── scripts/                       下载、编译、转换、启动、停止脚本（cole007 上实际用的版本）
-│   ├── dl-gsq.sh                  下载 GSQ-RCO IQ3_XXS 分片 1 和 BF16 n-gram 表（固定 revision，校验 sha256）
-│   ├── build-gsq.sh               sm_86 编译命令
-│   ├── prep-gsq.sh                手动转换：qwen4_split_gguf 拆 trunk，iq_pack 打 pack
-│   ├── common-8081.sh             启动和停止脚本共用的函数
-│   ├── start-8081-gsq.sh          启动 8081（dflash2 | nodf2 | ctx262k）
-│   └── stop-8081-gsq.sh           停止 8081
-├── configs/                       三份 8081 启动配置（JSON），另附一份 8080 配置作对照
-│   ├── gsq-dflash2-s6-8081.json
-│   ├── gsq-dflash2-s6-8081-ctx262k.json
-│   ├── gsq-nodf2-s2-8081.json
+├── README.md                                          本文档（2026-12-14 最优版）
+├── docs/
+│   └── 2026-12-07-initial-iq3xxs.md                   初版部署记录归档
+├── configs/
+│   ├── gsq-iq3xxs-3080opt-320k-8081.json              当前最优配置（IQ3_XXS，320K，kv-resident 196608）
+│   ├── gsq-iq3s-3080opt-229k-8081.json                高精度备用配置（IQ3_S，229K，kv-resident 163840）
+│   ├── gsq-dflash2-s6-8081.json                       2026-12-07 历史配置
+│   ├── gsq-dflash2-s6-8081-ctx262k.json               2026-12-07 历史配置
+│   ├── gsq-nodf2-s2-8081.json                         2026-12-07 历史配置
 │   └── reference-8080-qwen4-official-dflash2-s6-8080.json
-├── bench/                         压测和质检脚本，以及压测会话的原始结果
-│   ├── run-gsq-test.sh
-│   ├── bench_opt_think.py
-│   ├── quality.py
+├── scripts/
+│   ├── build-0230-3080opt.sh                          v0.2.30 + 3080 补丁编译脚本（WINDOW_MAX_T=64）
+│   ├── dl-3080opt-assets.sh                           下载并校验 ngram-Q8_0 和 dflash2-q4_0-sel4.pack
+│   ├── start-8081-3080opt.sh                          启动或切换 8081（iq3xxs | iq3s）
+│   ├── stop-8081-gsq.sh                               停止 8081
+│   ├── common-8081.sh                                 旧版共用函数
+│   ├── dl-gsq.sh / prep-gsq.sh / build-gsq.sh / start-8081-gsq.sh   历史脚本
+├── patches/
+│   ├── strata-0230-3080opt.patch                      移植到 Strata-gsq-0230（884d957ed）的 3080 补丁
+│   ├── pr8514-merged-into-6172a47b.patch              2026-12-07 PR #8514 合并补丁
+│   └── README.md                                      两份补丁的说明与应用方式
+├── bench/
+│   ├── bench_opt_think.py                             5 组速度压测脚本（chat/code/zh/doc4k/doc32k）
+│   ├── quality.py                                     8 题质量抽测脚本
+│   ├── run-gsq-test.sh                                历史一键测试脚本
 │   └── results/
-│       ├── session-20261207-222937/
-│       └── deploy-logs/           下载和转换日志
-├── patches/                       PR #8514 合入 6172a47b 后的 diff，以及冲突处理说明
-│   ├── pr8514-merged-into-6172a47b.patch
-│   └── README.md
-└── src/                           Strata-gsq 25745511 的完整源码快照（git archive，不含 build 目录）
+│       ├── session-20261214-3080opt/                  2026-12-14 四组对照原始数据与启动日志
+│       ├── session-20261207-222937/                   2026-12-07 历史数据
+│       └── deploy-logs/
+└── src/                                               2026-12-07 Strata-gsq 25745511 完整源码快照
 ```
 
-## 1. 结论
+> 说明：`src/` 保持 2026-12-07 的 `25745511` 快照不动；当前最优版引擎基于 `Strata-gsq-0230`（提交 `884d957ed`，官方 `v0.2.30` 合并树）加 [patches/strata-0230-3080opt.patch](patches/strata-0230-3080opt.patch) 编译。
 
-- 开 DFlash2 时，GSQ-RCO IQ3_XXS 的解码速度比原来的 8080（Unsloth UD-IQ4_XS）快约 15% 到 23%，显存少用约 2.3GB，10240 个专家全部放进显存。
-- 代价是读长提示词（prefill）约 1300 tok/s，大约是 8080 的四成；短提示的首字时间（TTFT）约 1 秒，8080 约 0.3 秒。
-- 质量抽测 8 道题，GSQ 只在一道 Python 可变默认参数题的示例上出了错，其余和 8080 一致。样本太小，只能说整体没有明显变差。
-- 2026-12-07 14:49 PST 起，GSQ（8081）成为默认服务，8080 停用。
+## 3. 核心优化与实测结果（2026-12-14）
 
-## 2. 版本与文件
+### 3.1 同口径 5 组基准（开启思考，3 轮中位数，引擎日志 `srv_*_tps`）
 
-| 项目 | 内容 |
-|---|---|
-| 源码 | `src/`，对应 Strata-gsq 分支 `gsq-local`，提交 `25745511` |
-| 基线 | Strata-dflash2 `6172a47b`（Niko1221/Strata main `209be8e6` + PR #7927 + PR #7929） |
-| 合入的 PR | #8514（head `4d9ab481`），GSQ-RCO 支持，详见 [patches/README.md](patches/README.md) |
-| 引擎二进制 | cole007 上的 `/home/yys/project/bigmodelproject/Strata-gsq/build-sm86/strata` |
-| 原始模型 | `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF`，revision `e16ce2d2a5dd6d30fbb0b65b53b98043a484ffce` |
-| 模型文件 | `Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf`（15,537,914,144 字节）和 `ngram/Qwen4-35B-A3B-ngram-BF16.gguf`（40,960,917,696 字节），合计约 53GB。放在 `/home/yys/models/Qwen4-35B-A3B-GSQ-RCO-GGUF/` |
-| 转换产物 | `/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/`：`trunk40-GSQ-RCO-IQ3_XXS.gguf`（15,051,128,128 字节）+ `pack-GSQ-RCO-IQ3_XXS/` + `expert-profile-40x256.bin` |
-| Drafter | RadixArk/Qwen4-35B-A3B-Dflash2，用 `terminal/tools/dflash2_pack.py` 转成 Q8_0 pack：`/home/yys/project/bigmodelproject/Strata-data/dflash2/drafter/qwen4-dflash2.q8_0.pack`（和 8080 共用） |
-| 模型 id | `qwen4-35b-a3b-gsq`；别名 `qwen4-35b-a3b-gsq-rco-iq3xxs`、`qwen4-35b-a3b`（后者是切换为默认服务时加的） |
-| 端口 | `0.0.0.0:8081` |
+测试脚本为 `bench/bench_opt_think.py`（`BENCH_THINK=1 BENCH_SERVER_SAMPLING=1 --runs 3 --groups chat,code,zh,doc4k,doc32k`）。原始输出位于 [bench/results/session-20261214-3080opt/](bench/results/session-20261214-3080opt/)。
 
-模型文件、gguf 和编译产物都不在本仓库里。
+| 场景 | 原 `0230` 基线<br>`IQ3_S` + `q8_0` df2 + `BF16 PLE` | `author-trial`<br>`9,314` 槽 + `reserve 1280` | `0230-3080opt` (`kv_resident=0`)<br>WDDM 余量 `<300 MiB` | **当前最优 `0230-3080opt`**<br>`kv-resident 196608` + `10,240` 零门铃 | 相对原 `0230` |
+|---|---:|---:|---:|---:|---:|
+| `chat` Decode (tok/s) | 139.2 | 165.2 | 142.4 | **177.4**（峰值 179.7） | **+27.4%** |
+| `code` Decode (tok/s) | 176.3 | 199.7 | 201.1 | **214.7**（峰值 218.0） | **+21.8%** |
+| `zh` Decode (tok/s) | 151.9 | 161.4 | 163.7 | **183.3**（峰值 184.5） | **+20.7%** |
+| `doc4k` Decode / Prefill | 150.7 / 2,359.4（3.40 s） | 146.6 / 3,161.9（3.00 s） | 113.8 / 666.5（8.17 s） | **178.3 / 2,809.7（2.86 s）** | Decode **+18.3%** |
+| `doc32k` Decode / Prefill | 131.4 / 1,751.7（24.11 s） | 155.7 / 2,973.8（14.17 s） | 116.6 / 660.9（58.29 s） | **167.5 / 2,898.9（14.49 s）** | Decode **+27.5%**，Prefill **+65.5%** |
+| 整卡显存峰值 (MiB) | 19,523 | 19,655 | 19,959 | **19,103**（空闲 1,163） | 少 420 MiB |
 
-## 3. 从零复现
+### 3.2 关思考、贪心、`64`-token 后缀窗口补充实测
 
-以下命令都在 cole007 的 WSL Ubuntu-24.04 里执行，路径按 cole007 的实际布局写。换机器时把 `/home/yys/project/bigmodelproject` 换成自己的目录，并同步修改 JSON 配置里的路径。
+- 请求：40 个 Python 函数重命名（`prompt=2,318`，`completion=512`，`temperature=0`，`seed=314159`，`reasoning_effort="none"`）。
+- 结果：`512 generated in 1426 ms (359.0 tok/s)`，`drafts accepted 446 of 455`，`avg T 7.89`，`7.76 tokens/window`，`KV streaming: 99.74%` 命中显存。
 
-### 3.1 准备源码
+### 3.3 改动拆解：为什么这样配最快
 
-方式一，直接用本仓库的源码快照：
+1. **PLE 表从 `BF16`（`38.1 GiB`）换为 `Q8_0`（`20.3 GiB`）**：省下约 `17.8 GiB` 系统内存，热启动从 6–14 分钟降到约 **46 秒**（专家加载 `35 s`）。此前 `98 GiB` 内存里未锁定的 `38.1 GiB` BF16 表曾引发缺页抖动（2026-12-14 `20:29` 切换 `mtp1207` 时短请求掉到 `0.4–13.6 tok/s`）。
+2. **DFlash2 草稿头从 `q8_0`（`515 MB` / `248,320` 词表）换为 `dflash2-q4_0-sel4.pack`（`222.7 MB` / `106,299` 词表）**：`draft head` 显存从 `397.9 MiB` 降到 `170.3 MiB`，drafter 降到 `401 MiB`，并移除启动脚本中的 `STRATA_DF2_HEAD=native`（该变量会强制忽略裁剪词表）。
+3. **主模型切到 `IQ3_XXS` + STRP `expert-profile.bin`**：`10,240` 个路由专家总占 `11.28 GiB`（比 `IQ3_S` 的 `12.22 GiB` 少约 `0.94 GiB`），腾出显存给更大 KV 池和 64 窗口缓冲。
+4. **移植 3080 专项补丁 + `STRATA_WINDOW_MAX_T=64`**：在 `Strata-gsq-0230`（`0.1.79`）上启用 `STRATA_3080_DF2=1`、`STRATA_3080_HEAD_IL=1`、`STRATA_TOPK_SPLIT_AT=65536` 与 `--spec 8 --draft-cap 64 --lookup-max-t 64 --lookup-sizes 16,32,48,64`。
+5. **WSL2 WDDM 下校准 `--kv-resident 196608`**：全塞 `327,680`（`kv_resident=0`）时，虽然 `10,240` 专家也在显存，但整卡占用达 `19,959 / 20,480 MiB`（剩 `<300 MiB`），触发 WDDM `<512 MiB` 显存外溢导致 `doc32k` Prefill 跌到 `660.9 tok/s`。改成 `--kv-resident 196608` 后，总上下文保持 `327,680`，`192K` 以内 KV 驻留显存，整卡余出 `1,163 MiB`，Prefill 恢复到 `2,898.9 tok/s`（峰值 `3,035.9 tok/s`）。
+6. **会话缓存防抖与 SSD 二级溢出（2026-12-11 验证并延续）**：启用 `--conversation-spill-dir`、`--conversation-cache-park-gain 4096`、`--conversation-cache-rewind-keep 4096`、`--prompt-cache-spread`，解决高并发下每轮 `1–8 s` 重复拷贝与 `evictions=2~9` 抖动。
+
+*(注：`bench_opt_think.py` 日志里个别 `code` 轮次出现 `wall_s` 为负数，属压测脚本客户端计时问题；表内吞吐均取自引擎日志 `srv_decode_tps` / `srv_prefill_tps`。)*
+
+## 4. 部署步骤
+
+以下命令在 WSL2 Ubuntu-24.04 中执行。若安装路径不是 `/home/yys/project/bigmodelproject`，请同步替换脚本和 JSON 中的绝对路径。
+
+### 4.1 准备依赖文件与校验值
+
+仓库不包含权重、GGUF 或编译产物。所需五个核心运行文件：
+
+| 文件 | 大小（字节） | SHA-256 | 来源 |
+|---|---:|---|---|
+| `Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf` | 15,537,914,144 | `187f5736fdbb6e5a9446ac3b84f3f161a5c031fb29ebd0d413d62b7ed3d5457d` | `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF` (`e16ce2d2`) |
+| `Qwen4-35B-A3B-ngram-Q8_0.gguf` | 21,760,487,616 | `537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e` | `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF` (`5ad37d06`) |
+| `dflash2-q4_0-sel4.pack` | 222,655,488 | `5998c27230a728413d0011a3f9522ea9f856b1ccd8d7f078c4a3335b62ff008b` | `alesha-pro/Qwen4-35B-A3B-GSQ-RCO-Uncensored-GGUF` (`59f77ab1`) |
+| `expert-profile.bin`（40×256 STRP v1） | 81,944 | `f0eef27456a0425c73ca7716305f1cd847d43d908823df699ad0badaf4f887fa` | 按 40×256 专家排序重建 |
+| `draft_vocab.bin`（106,299 词表） | 425,196 | `b1e1d3a7a9e4bf862dcd5923ce661fb59bbd07907e594df5cf86a62ac235cb91` | 随源码 `terminal/data/draft_vocab.bin` 提供 |
+
+下载 `Q8_0` PLE 表和 `dflash2-q4_0-sel4.pack`：
 
 ```bash
-git clone https://github.com/tyloryang/qwen4-GSQ-3080.git
-cp -r qwen4-GSQ-3080/src /home/yys/project/bigmodelproject/Strata-gsq
+export HTTPS_PROXY=http://192.168.9.111:7890 HTTP_PROXY=http://192.168.9.111:7890  # 无需代理可省略
+bash scripts/dl-3080opt-assets.sh
 ```
 
-方式二，自己从上游重建合并（需要 `6172a47b` 和 `4d9ab481` 两个提交，见 [patches/README.md](patches/README.md)）。
+`IQ3_XXS` 主模型的下载与手动拆包转换（`qwen4_split_gguf.py` + `iq_pack.py --compat-bf16`）沿用 `scripts/dl-gsq.sh` 和 `scripts/prep-gsq.sh`，详见归档文档 [docs/2026-12-07-initial-iq3xxs.md](docs/2026-12-07-initial-iq3xxs.md)。
 
-### 3.2 编译（sm_86）
+### 4.2 应用补丁并编译引擎
 
-实际用过的命令在 `scripts/build-gsq.sh`：
+在 `Strata-gsq-0230`（`884d957ed`）工作树上创建分支并打补丁（详见 [patches/README.md](patches/README.md)）：
 
 ```bash
-S=/home/yys/project/bigmodelproject/Strata-gsq
-export PATH=/home/yys/.local/bin:/usr/local/cuda-13.0/bin:$PATH
-cmake -S $S/engine -B $S/build-sm86 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=86 \
-  -DCMAKE_CUDA_COMPILER=/usr/local/cuda-13.0/bin/nvcc \
-  -DSTRATA_ENABLE_CUDA=ON -DSTRATA_GEOMETRY=q4_lite -DSTRATA_BUILD_TESTS=OFF
-nice -n 10 cmake --build $S/build-sm86 -j 16 --target strata
+cd /home/yys/project/bigmodelproject/Strata-gsq-0230
+git worktree add -b gsq-0230-3080opt /home/yys/project/bigmodelproject/Strata-gsq-0230-3080opt 884d957ed
+cd /home/yys/project/bigmodelproject/Strata-gsq-0230-3080opt
+git apply /path/to/qwen4-GSQ-3080/patches/strata-0230-3080opt.patch
+bash /path/to/qwen4-GSQ-3080/scripts/build-0230-3080opt.sh
 ```
 
-编译器是 GCC 13.3.0 和 CUDA 13.0。`CMakeCache.txt` 里确认过 `CMAKE_CUDA_ARCHITECTURES=86`、`STRATA_GEOMETRY=q4_lite`。
+期望输出末尾：
 
-### 3.3 下载模型
+```text
+strata 0.1.79
+qsa_topk_policy_test: PASS
+```
 
-`scripts/dl-gsq.sh` 从 Hugging Face 下载两个文件，固定 revision，支持断点续传，下载完校验大小和 sha256：
+### 4.3 复制配置并启动服务
+
+将 `configs/gsq-iq3xxs-3080opt-320k-8081.json`、`configs/gsq-iq3s-3080opt-229k-8081.json` 和 `scripts/start-8081-3080opt.sh` 放到 `/home/yys/project/bigmodelproject/Strata-data/gsq/scripts/`，然后执行：
 
 ```bash
-export HTTPS_PROXY=http://192.168.9.111:7890 HTTP_PROXY=http://192.168.9.111:7890   # 按自己的网络情况决定是否需要
-bash scripts/dl-gsq.sh
+# 启动默认最优配置：320K IQ3_XXS + kv-resident 196608
+bash /home/yys/project/bigmodelproject/Strata-data/gsq/scripts/start-8081-3080opt.sh iq3xxs
+
+# 如需更高量化精度（保留同套新引擎、Q8_0 PLE 与 Q4_0 草稿头）
+bash /home/yys/project/bigmodelproject/Strata-data/gsq/scripts/start-8081-3080opt.sh iq3s
 ```
 
-| 远端文件 | 本地文件 | 字节数 | sha256 |
-|---|---|---|---|
-| `Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf` | 同名 | 15537914144 | `187f5736fdbb6e5a9446ac3b84f3f161a5c031fb29ebd0d413d62b7ed3d5457d` |
-| `ngram/Qwen4-35B-A3B-ngram-BF16.gguf` | `Qwen4-35B-A3B-ngram-BF16.gguf` | 40960917696 | `7acac59cc1bc60d702b85cb99bee81f9912a011b91e6051f836af5d45f70ad49` |
+期望输出：
 
-下载日志：`bench/results/deploy-logs/dl.log`，两个文件都是 `SHA_OK`。
-
-### 3.4 手动转换
-
-PR #8514 在启动器和 setup 层的改动因为冲突没有进来，它的一键安装菜单不能用来选 GSQ-RCO，所以手动跑两个工具。实际执行的命令在 `scripts/prep-gsq.sh`：
-
-```bash
-T=/home/yys/project/bigmodelproject/Strata-gsq/terminal
-P=/home/yys/project/bigmodelproject/Strata-official-v0.2.27/terminal/.venv/bin/python
-M=/home/yys/models/Qwen4-35B-A3B-GSQ-RCO-GGUF
-D=/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs
-mkdir -p $D
-cd $T
-
-# 1. 拆出 trunk（去掉文件里的 MTP 块和 n-gram 表，拆开合并的张量）
-nice -n 15 $P tools/qwen4_split_gguf.py \
-  --gguf $M/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf \
-  --out $D/trunk40-GSQ-RCO-IQ3_XXS.gguf
-
-# 2. 打包专家和 dense 权重，导出 tokenizer
-nice -n 15 $P tools/iq_pack.py \
-  --gguf $D/trunk40-GSQ-RCO-IQ3_XXS.gguf \
-  --out $D/pack-GSQ-RCO-IQ3_XXS --compat-bf16
-
-# 3. 专家热度排序表，直接复用 8080 的那份
-cp /home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-iq4xs-official/expert-profile-40x256.bin $D/
+```text
+8081 ready: {"id": "...", "object": "chat.completion", ..., "choices": [{"index": 0, "message": {"role": "assistant", "content": "OK."
+3080opt (iq3xxs) is serving on 0.0.0.0:8081
 ```
 
-转换日志 `bench/results/deploy-logs/prep.log` 里的关键输出：
+启动日志（已保存于 [bench/results/session-20261214-3080opt/engine-startup-kv192k.log](bench/results/session-20261214-3080opt/engine-startup-kv192k.log)）需核对以下关键行：
 
-```
-wrote .../trunk40-GSQ-RCO-IQ3_XXS.gguf: 1021 tensors, trunk 40 (+1 MTP left out), 320 splits
-tokenizer/: vocab 248320, merges 247587, pre qwen4
-index.txt: 901 tensors, 231 served natively, 0 in extra.bin, arena 1.74 GiB
-conversions.json: 321 tensors converted to the engine's form (80 exact, 241 rounded; max |err| 0.0156)
-compat-bf16: 241 tensors, 0.63 GiB; expert and PLE table bytes unchanged
-```
-
-n-gram/PLE 表不参与转换，启动时用 `--ple-gguf` 直接指向下载的 BF16 表。
-
-### 3.5 准备 Drafter
-
-DFlash2 drafter 和 8080 共用：从 `RadixArk/Qwen4-35B-A3B-Dflash2` 下载 `model.safetensors`，然后
-
-```bash
-cd /home/yys/project/bigmodelproject/Strata-gsq/terminal
-python tools/dflash2_pack.py <drafter目录>/model.safetensors <drafter目录>/config.json \
-  /home/yys/project/bigmodelproject/Strata-data/dflash2/drafter/qwen4-dflash2.q8_0.pack
+```text
+strata generate: KV streaming: 196608 of 327680 cells per QSA layer in VRAM, the K/V in 2.49 GiB of pinned RAM
+strata generate: expert cache 10240 slots, 11.28 GiB of VRAM; policy is
+strata serve: every expert is in the GPU cache (10240 of 10240): the CPU prefill share has nothing to take
+strata verify: window up to 64 tokens, 304.6 MiB of device buffers (100% VRAM resident: zero-doorbell graph)
+strata dflash2: 106299-token draft head (170.3 MiB), drafter 401 MiB of VRAM (Q4_0 weights)
+strata serve: conversation cache: SSD tier in .../spill/..., up to 32768 MiB
+strata serve: 1481 MiB of VRAM free with everything loaded
 ```
 
-### 3.6 启动
+## 5. 核心参数与环境变量说明
 
-把 `configs/` 里的三份 JSON 放到 cole007 上启动脚本读取的位置 `/home/yys/project/bigmodelproject/Strata-data/gsq/scripts/`（启动脚本里写死了这个路径），然后：
+对应 [configs/gsq-iq3xxs-3080opt-320k-8081.json](configs/gsq-iq3xxs-3080opt-320k-8081.json)：
 
-```bash
-bash scripts/start-8081-gsq.sh dflash2 --stop-8080     # 默认配置：DFlash2 spec 6，ctx 229376
-bash scripts/start-8081-gsq.sh nodf2   --stop-8080     # 不开 DFlash2，spec 2
-bash scripts/start-8081-gsq.sh ctx262k --stop-8080     # DFlash2 spec 6，ctx 262144
-```
-
-3080 显存只够放一个 Qwen4，所以 8080 在跑时必须加 `--stop-8080`。如果 8081 启动失败，脚本会自动把 8080 拉起来（加 `--no-restore` 可以不拉）。启动后脚本会循环请求一次对话，看到 `"choices"` 才算就绪；首次启动要几分钟，主要花在加载专家和预热 GEMM 库上。
-
-停止：
-
-```bash
-bash scripts/stop-8081-gsq.sh
-```
-
-### 3.7 压测
-
-`bench/run-gsq-test.sh` 是当时的一键测试会话：等编译、转换、下载完成，停 8080，依次测 GSQ 的 dflash2、nodf2、ctx262k 三种配置，然后恢复 8080 并重新测 8080。它通过 trap 保证退出时恢复 8080。
-
-单独跑速度测试（开思考，用服务端默认采样，每组 3 次取中位数）：
-
-```bash
-PY=/home/yys/.local/share/strata/components/control/0.1.75.2/python/bin/python3.12
-BENCH_THINK=1 BENCH_SERVER_SAMPLING=1 $PY bench/bench_opt_think.py \
-  --port 8081 --model qwen4-35b-a3b-gsq --label gsq-df2 --runs 3 \
-  --groups chat,code,zh,doc4k,doc32k --out bench-gsq-df2.json
-```
-
-单独跑质量抽测：
-
-```bash
-$PY bench/quality.py --port 8081 --model qwen4-35b-a3b-gsq --out quality-gsq-df2.json
-```
-
-`bench_opt_think.py` 的 doc4k / doc32k 提示词取自 `/home/yys/project/bigmodelproject/Strata-official-v0.2.27/docs/*.md` 拼成的文本，换机器时要改这个路径。
-
-## 4. 启动参数
-
-### 4.1 实际运行的进程（ps 实测）
-
-2026-12-07 PST 在 cole007 上用 `ps` 看到的进程，GSQ 当时是默认服务：
-
-服务层（Python）：
-
-```
-/home/yys/.local/share/strata/components/control/0.1.75.2/python/bin/python3.12 \
-  /home/yys/project/bigmodelproject/Strata-gsq/terminal/serve/server.py \
-  --engine strata --config /home/yys/project/bigmodelproject/Strata-data/gsq/scripts/gsq-dflash2-s6-8081.json \
-  --port 8081 --host 0.0.0.0 --shutdown-timeout 30
-```
-
-引擎层（由服务层按 JSON 配置拉起）：
-
-```
-/home/yys/project/bigmodelproject/Strata-gsq/build-sm86/strata --serve --draft dflash2 \
-  --pack /home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/pack-GSQ-RCO-IQ3_XXS \
-  --native /home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/trunk40-GSQ-RCO-IQ3_XXS.gguf \
-  --native-dense-gguf /home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/trunk40-GSQ-RCO-IQ3_XXS.gguf \
-  --ple-gguf /home/yys/models/Qwen4-35B-A3B-GSQ-RCO-GGUF/Qwen4-35B-A3B-ngram-BF16.gguf \
-  --expert-profile /home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/expert-profile-40x256.bin \
-  --expert-cache auto --prefill 4096 --vram-reserve-mib 512 \
-  --kv int8 --max-context 229376 --kv-resident 32768 --conversation-cache-mib 25088 \
-  --draft-model /home/yys/project/bigmodelproject/Strata-data/dflash2/drafter/qwen4-dflash2.q8_0.pack \
-  --draft-fallback none --spec 6 --draft-conf 0.35 --draft-tap block-input \
-  --conversation-cache-min-tokens 1024
-```
-
-引擎日志里的 `engine started:` 行和 ps 看到的一致。最后的 `--conversation-cache-min-tokens 1024` 不在 JSON 里，是服务层自己补上的。
-
-环境变量（从 `/proc/<pid>/environ` 读到）：
-
-| 变量 | 值 | 说明 |
+| 参数 / 环境变量 | 当前值 | 作用 |
 |---|---|---|
-| `STRATA_DF2_HEAD` | `native` | 启动脚本用 `env -i` 显式设置，JSON 的 `env` 里也写了 |
-| `LD_LIBRARY_PATH` | `/usr/local/cuda-13.0/lib64` | 启动脚本设置 |
-| `STRATA_ROUTE_TAIL_SKIP` | `0` | 只在引擎进程里出现，启动脚本没有设置，是服务层写进去的；0 表示关闭 |
+| `--max-context` | `327680` | 总上下文上限（含输入和输出） |
+| `--kv` / `--kv-resident` | `k8v4` / `196608` | 混合量化 KV；`192K` 以内常驻显存，超出部分从 `2.49 GiB` 锁页内存流式读取，规避 WSL2 WDDM 显存外溢 |
+| `--expert-cache` / `--vram-reserve-mib` | `auto` / `512` | 自动分配专家槽；WSL2 下实测 `512` 可保住 `10,240 / 10,240` 全驻留且留出 `>1 GiB` 整卡余量 |
+| `--prefill` | `4096` | Prefill 批大小 |
+| `--spec` / `--draft-cap` / `--lookup-max-t` | `8` / `64` / `64` | DFlash2 推测步数与后缀查找最大窗口 |
+| `--lookup-sizes` | `16,32,48,64` | 额外预捕获的后缀查找图尺寸 |
+| `--prompt-cache` / `--prompt-cache-spread` | `12` / 开启 | 从末尾回溯分散保存检查点，局部改写历史时减少重算 |
+| `--conversation-cache-mib` / `--conversation-cache-slots` | `24576` / `8` | 主机内存会话缓存上限与槽位数 |
+| `--conversation-cache-min-tokens` | `8192` | 短请求不占用长会话槽位 |
+| `--conversation-cache-park-gain` / `--conversation-cache-rewind-keep` | `4096` / `4096` | 避免每轮新增几百 token 或剥离思考文本后重复拷贝整份快照 |
+| `--conversation-spill-dir` | `.../Strata-data/gsq/spill` | 本地 SSD 二级溢出（引擎默认上限 `min(32 GiB, 剩余空间的 1/4)`） |
+| `STRATA_3080_DF2` / `STRATA_3080_HEAD_IL` | `1` / `1` | 68-SM Ampere 补丁开关（`Q4_0` DFlash2 投影与 `Q6_K` 输出头预取） |
+| `STRATA_TOPK_SPLIT_AT` | `65536` | 上下文过 `65,536` 后切分段 Top-K 图 |
+| `STRATA_SELECT_TWO_PASS` / `STRATA_LFUSE` / `STRATA_NO_ARENA_THP` | `1` / `0` / `1` | 两阶段 QSA 评分、关闭默认 `LFUSE`、关闭 arena 透明大页 |
+| `STRATA_DF2_HEAD` | **不设置** | 切勿保留 `native`，否则引擎会忽略 `draft_vocab.bin` 并回退到 `248,320` 全词表 |
+| `aliases` | 包含 `qwen4-35b-a3b-gsq-iq3s`、`qwen4-35b-a3b-gsq`、`qwen4-35b-a3b` 等 | 兼容既有客户端，不用改模型名 |
 
-启动脚本实际执行的是（见 `scripts/start-8081-gsq.sh`）：
+注：默认未挂载改变回答分布的 `qwen4-35b-a3b-cvec-nht.gguf` 控制向量；JSON 中的 `"effort_position": "end"` 在 `server.py` 里对 Qwen4 家族会被自动忽略（Qwen4 模板把 `Reasoning effort is set to X.` 固定在首条系统消息中）。
 
-```bash
-nohup setsid env -i HOME=/home/yys USER=yys LOGNAME=yys LANG=C.UTF-8 SHELL=/bin/bash \
-  PATH=/home/yys/.local/bin:/usr/local/cuda-13.0/bin:/usr/lib/wsl/lib:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-  LD_LIBRARY_PATH=/usr/local/cuda-13.0/lib64 STRATA_DF2_HEAD=native \
-  HTTPS_PROXY=http://192.168.9.111:7890 HTTP_PROXY=http://192.168.9.111:7890 \
-  $PY $T/serve/server.py --engine strata --config $CFG --port 8081 --host 0.0.0.0 --shutdown-timeout 30
-```
+## 6. 常见故障与处理
 
-另外两个配置的引擎命令行只差这几处（取引擎日志）：
+### `below 512 MiB ... decode can then fall to a few tokens a second`
 
-- ctx262k：`--max-context 262144`
-- nodf2：没有 `--draft dflash2`、`--draft-model`、`--draft-fallback`、`--draft-conf`、`--draft-tap`，`--spec 2`
+- 原因：`--kv-resident` 设得过大（或设为 `0` 全塞 `327,680`），Windows WDDM 桌面加模型占满 `20,480 MiB`，触发显存往系统内存换出。
+- 处理：使用 `--kv-resident 196608`（若仍低于 `512 MiB`，调到 `163840` 或 `131072`）。
 
-### 4.2 三份 JSON 配置全文
+### 启动后未打印 `106299-token draft head`
 
-`configs/` 里是当前（切换为默认服务之后）的版本，三份都带别名 `qwen4-35b-a3b`。压测当天用的版本在 `bench/results/session-20261207-222937/`，区别只有少了这个别名，引擎参数完全一样。
+- 原因：启动环境或配置里残留了 `STRATA_DF2_HEAD=native`。
+- 处理：删掉 `STRATA_DF2_HEAD=native`，并确认 `--mtp-draft-vocab` 指向 `draft_vocab.bin`。
 
-### A. `configs/gsq-dflash2-s6-8081.json`（默认，DFlash2 spec 6，ctx 229376）
+### `expert cache` 少于 `10,240` 个槽位
 
-```json
-{
- "exe": "/home/yys/project/bigmodelproject/Strata-gsq/build-sm86/strata",
- "args": [
-  "--pack",
-  "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/pack-GSQ-RCO-IQ3_XXS",
-  "--native",
-  "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/trunk40-GSQ-RCO-IQ3_XXS.gguf",
-  "--native-dense-gguf",
-  "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/trunk40-GSQ-RCO-IQ3_XXS.gguf",
-  "--ple-gguf",
-  "/home/yys/models/Qwen4-35B-A3B-GSQ-RCO-GGUF/Qwen4-35B-A3B-ngram-BF16.gguf",
-  "--expert-profile",
-  "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/expert-profile-40x256.bin",
-  "--expert-cache",
-  "auto",
-  "--prefill",
-  "4096",
-  "--vram-reserve-mib",
-  "512",
-  "--kv",
-  "int8",
-  "--max-context",
-  "229376",
-  "--kv-resident",
-  "32768",
-  "--conversation-cache-mib",
-  "25088",
-  "--draft",
-  "dflash2",
-  "--draft-model",
-  "/home/yys/project/bigmodelproject/Strata-data/dflash2/drafter/qwen4-dflash2.q8_0.pack",
-  "--draft-fallback",
-  "none",
-  "--spec",
-  "6",
-  "--draft-conf",
-  "0.35",
-  "--draft-tap",
-  "block-input"
- ],
- "cwd": "/home/yys/project/bigmodelproject/Strata-gsq/terminal",
- "tokenizer": "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/pack-GSQ-RCO-IQ3_XXS/tokenizer",
- "model_name": "qwen4-35b-a3b-gsq",
- "arch": "qwen4exp_q4_lite",
- "log": "/home/yys/project/bigmodelproject/Strata-data/gsq/logs/strata-engine-gsq-dflash2-s6-8081.log",
- "lib_dirs": [],
- "host": "0.0.0.0",
- "port": 8081,
- "effort": "high",
- "thinking": "on",
- "aliases": [
-  "qwen4-35b-a3b-gsq-rco-iq3xxs",
-  "qwen4-35b-a3b"
- ],
- "sampling": {
-  "temperature": 0.3,
-  "top_p": 0.98,
-  "top_k": 20
- },
- "drafting": "dflash2",
- "env": {
-  "STRATA_DF2_HEAD": "native"
- },
- "dflash2": {
-  "tap": "block-input"
- }
-}
-```
+- 原因：照搬原生 Linux 的 `--vram-reserve-mib 1280` 会把 WSL2 下的专家槽压到 `9,314`，失去 `100% VRAM resident: zero-doorbell graph`。
+- 处理：改回 `--vram-reserve-mib 512` 并用 `--kv-resident 196608` 平衡显存。
 
-### B. `configs/gsq-dflash2-s6-8081-ctx262k.json`（DFlash2 spec 6，ctx 262144）
+### `nvidia-smi -pl 205` 报错 `Insufficient Permissions`
 
-```json
-{
- "exe": "/home/yys/project/bigmodelproject/Strata-gsq/build-sm86/strata",
- "args": [
-  "--pack",
-  "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/pack-GSQ-RCO-IQ3_XXS",
-  "--native",
-  "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/trunk40-GSQ-RCO-IQ3_XXS.gguf",
-  "--native-dense-gguf",
-  "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/trunk40-GSQ-RCO-IQ3_XXS.gguf",
-  "--ple-gguf",
-  "/home/yys/models/Qwen4-35B-A3B-GSQ-RCO-GGUF/Qwen4-35B-A3B-ngram-BF16.gguf",
-  "--expert-profile",
-  "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/expert-profile-40x256.bin",
-  "--expert-cache",
-  "auto",
-  "--prefill",
-  "4096",
-  "--vram-reserve-mib",
-  "512",
-  "--kv",
-  "int8",
-  "--max-context",
-  "262144",
-  "--kv-resident",
-  "32768",
-  "--conversation-cache-mib",
-  "25088",
-  "--draft",
-  "dflash2",
-  "--draft-model",
-  "/home/yys/project/bigmodelproject/Strata-data/dflash2/drafter/qwen4-dflash2.q8_0.pack",
-  "--draft-fallback",
-  "none",
-  "--spec",
-  "6",
-  "--draft-conf",
-  "0.35",
-  "--draft-tap",
-  "block-input"
- ],
- "cwd": "/home/yys/project/bigmodelproject/Strata-gsq/terminal",
- "tokenizer": "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/pack-GSQ-RCO-IQ3_XXS/tokenizer",
- "model_name": "qwen4-35b-a3b-gsq",
- "arch": "qwen4exp_q4_lite",
- "log": "/home/yys/project/bigmodelproject/Strata-data/gsq/logs/strata-engine-gsq-dflash2-s6-8081-ctx262k.log",
- "lib_dirs": [],
- "host": "0.0.0.0",
- "port": 8081,
- "effort": "high",
- "thinking": "on",
- "aliases": [
-  "qwen4-35b-a3b-gsq-rco-iq3xxs",
-  "qwen4-35b-a3b"
- ],
- "sampling": {
-  "temperature": 0.3,
-  "top_p": 0.98,
-  "top_k": 20
- },
- "drafting": "dflash2",
- "env": {
-  "STRATA_DF2_HEAD": "native"
- },
- "dflash2": {
-  "tap": "block-input"
- }
-}
-```
+- 原因：Windows 下修改 GPU 功耗上限需要管理员权限。
+- 处理：当前满载（`230 W`）峰值温度约 `78–83 °C`，如需进一步降温静音，右键以管理员身份打开 PowerShell 手动执行 `nvidia-smi -pl 205`。
 
-### C. `configs/gsq-nodf2-s2-8081.json`（不开 DFlash2，`--spec 2`）
+### `the PLE table (20.3 GiB) was not locked in RAM ... RLIMIT_MEMLOCK`
 
-```json
-{
- "exe": "/home/yys/project/bigmodelproject/Strata-gsq/build-sm86/strata",
- "args": [
-  "--pack",
-  "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/pack-GSQ-RCO-IQ3_XXS",
-  "--native",
-  "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/trunk40-GSQ-RCO-IQ3_XXS.gguf",
-  "--native-dense-gguf",
-  "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/trunk40-GSQ-RCO-IQ3_XXS.gguf",
-  "--ple-gguf",
-  "/home/yys/models/Qwen4-35B-A3B-GSQ-RCO-GGUF/Qwen4-35B-A3B-ngram-BF16.gguf",
-  "--expert-profile",
-  "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/expert-profile-40x256.bin",
-  "--expert-cache",
-  "auto",
-  "--prefill",
-  "4096",
-  "--vram-reserve-mib",
-  "512",
-  "--kv",
-  "int8",
-  "--max-context",
-  "229376",
-  "--kv-resident",
-  "32768",
-  "--conversation-cache-mib",
-  "25088",
-  "--spec",
-  "2"
- ],
- "cwd": "/home/yys/project/bigmodelproject/Strata-gsq/terminal",
- "tokenizer": "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/pack-GSQ-RCO-IQ3_XXS/tokenizer",
- "model_name": "qwen4-35b-a3b-gsq",
- "arch": "qwen4exp_q4_lite",
- "log": "/home/yys/project/bigmodelproject/Strata-data/gsq/logs/strata-engine-gsq-nodf2-s2-8081.log",
- "lib_dirs": [],
- "host": "0.0.0.0",
- "port": 8081,
- "effort": "high",
- "thinking": "on",
- "aliases": [
-  "qwen4-35b-a3b-gsq-rco-iq3xxs",
-  "qwen4-35b-a3b"
- ],
- "sampling": {
-  "temperature": 0.3,
-  "top_p": 0.98,
-  "top_k": 20
- },
- "drafting": "off"
-}
-```
+- 原因：WSL 普通用户默认 `ulimit -Sl` / `ulimit -Hl` 均为 `65536` KiB（64 MiB）。
+- 处理：不影响运行，日志提示锁定最高可提速约 6% Decode；若需启用，由 root 修改 WSL 的 `/etc/security/limits.conf` 并在启动前执行 `ulimit -l unlimited`。
 
-### 4.3 参数说明
+## 7. 风险与注意事项
 
-| 参数 | 值 | 说明 |
-|---|---|---|
-| `--kv` | `int8` | KV cache 用 int8 |
-| `--max-context` | `229376`（ctx262k 配置为 `262144`） | 最大上下文 |
-| `--kv-resident` | `32768` | 每个 QSA 层常驻显存的 KV 单元数，其余放在锁页内存 |
-| `--conversation-cache-mib` | `25088` | 会话缓存大小 |
-| `--prefill` | `4096` | prefill 批大小 |
-| `--vram-reserve-mib` | `512` | 给显存留的余量 |
-| `--expert-cache` | `auto` | 自动决定专家缓存大小，实测 10240 个专家全部进显存 |
-| `--draft dflash2` 等 | `--spec 6 --draft-conf 0.35 --draft-tap block-input --draft-fallback none` | DFlash2 投机解码，和 8080 相同 |
-| `thinking` / `effort` | `on` / `high` | 默认开思考 |
-| `sampling` | temperature 0.3，top_p 0.98，top_k 20 | 服务端默认采样 |
-
-## 5. 压测结果
-
-按对比规则，两边分别列出版本、参数、结果。数据来自 `bench/results/session-20261207-222937/`，取服务端统计的中位数（`srv_decode_tps`、`srv_prefill_tps`）。
-
-### 5.1 GSQ-RCO（8081）
-
-- 版本：Strata-gsq `25745511`，模型 ISTA-DASLab GSQ-RCO IQ3_XXS
-- 参数：int8 KV，ctx 229376，开思考（high），采样 0.3/0.98/20；DFlash2 配置为 `--draft dflash2 --spec 6 --draft-conf 0.35 --draft-tap block-input`，`STRATA_DF2_HEAD=native`
-
-| 场景 | DFlash2 spec 6 解码（tok/s） | spec 2 解码（tok/s） | DFlash2 spec 6 TTFT（秒） | DFlash2 spec 6 prefill（tok/s） |
-|---|---|---|---|---|
-| chat | 187.8 | 144.6 | 1.02 | 88.7 |
-| code | 211.8 | 143.3 | 0.19 | 382.9 |
-| zh | 171.7 | 139.0 | 0.93 | 77.3 |
-| doc4k（约 3.9k tokens） | 170.0 | 151.6 | 3.05 | 1298.5 |
-| doc32k（约 37k tokens） | 164.3 | 127.7 | 27.52 | 1327.4 |
-
-- ctx 262144 配置能正常启动，doc32k 单次探测：解码 152.2 tok/s，prefill 1291.4 tok/s。
-- 显存：DFlash2 空闲 17087 MiB，压测后 17142 MiB；spec 2 空闲 16437 MiB。10240 个专家全部在显存。
-- spec 不能关，最低只能设到 2。短提示的 prefill tok/s 受固定开销影响，偏低，看长文档那两行更有意义。
-
-### 5.2 8080 Strata（原默认）
-
-- 版本：Strata-dflash2 `6172a47b`，模型 Unsloth Qwen4-35B-A3B UD-IQ4_XS
-- 参数：同 5.1 的 DFlash2 配置，int8 KV，ctx 229376，kv-resident 32768，conversation-cache 25088，开思考
-
-| 场景 | 当日预热后实测解码（tok/s） | 当日预热后 TTFT（秒） | 当日预热后 prefill（tok/s） | 历史基线解码（tok/s） |
-|---|---|---|---|---|
-| chat | 156.8 | 0.28 | 341.6 | 170.2 |
-| code | 172.5 | 0.27 | 260.9 | 190.2 |
-| zh | 141.3 | 0.29 | 244.0 | 155.2 |
-| doc4k | 148.1 | 1.37 | 2912.7 | 158.1 |
-| doc32k | 133.7 | 8.77 | 3342.2 | 无 |
-
-- 显存：空闲 19420 MiB，压测后 19483 MiB。只能放 8412 个专家进显存。
-- 会话里第一次恢复 8080 后马上测的那组（`bench-official8080.json`）没有预热，chat 只有 103.7 tok/s，不作对比。
-
-### 5.3 对比（DFlash2，同日实测）
-
-| 场景 | GSQ | 8080 | GSQ 相对 8080 |
-|---|---|---|---|
-| chat | 187.8 | 156.8 | +19.8% |
-| code | 211.8 | 172.5 | +22.8% |
-| zh | 171.7 | 141.3 | +21.5% |
-| doc4k | 170.0 | 148.1 | +14.8% |
-| doc32k | 164.3 | 133.7 | +22.9% |
-| 长文档 prefill | 约 1300 | 2900 到 3300 | 约 0.4 倍 |
-| 显存 | 约 17.1GB | 约 19.5GB | 少约 2.3GB |
-
-压测期间 8080 停了大约 18 分钟（07:24 到 07:42 PST），测完恢复并验证正常。
-
-## 6. 质量抽测
-
-- 8 道题：5 道中文（鸡兔同笼、成语、常识、翻译、逻辑），3 道代码（括号匹配、Python 可变默认参数、SQL 分组最大值），题目在 `bench/quality.py`。
-- 中文题和逻辑题两边答案基本一致。
-- 代码题里 GSQ 答错一道：Python 可变默认参数题中，它举例说把一个新建的空列表 `new_list` 显式传进去，结果会是 `['a', 'b', 'c', 'x']`，这不对，新建的列表不会带上之前默认列表里的内容。它对问题本身的解释和 `None` 哨兵改法是对的。8080 这道没有这个错误。
-- 原始回答：`bench/results/session-20261207-222937/quality-gsq-df2.json`、`quality-8080.json`。
-
-## 7. 切换为默认服务（2026-12-07 14:49 PST）
-
-| 改动 | 文件 |
-|---|---|
-| GSQ 三个配置加别名 `qwen4-35b-a3b` | `Strata-data/gsq/scripts/*.json` |
-| LiteLLM 原 8080 条目改到 8081；新增备用 `qwen4-35b-a3b-iq4` 指向 8080 | `/home/yys/litellm-langfuse-monitoring/litellm/config.local.yaml` |
-| Windows Magpie 两个直连条目改到 8081 | `C:\Users\可乐\.config\magpie\providers.json` |
-| FRP 入口上游改到 8081 | `/home/yys/.config/strata-frp/Caddyfile` |
-
-所有备份都在原文件同目录，后缀 `.bak-before-gsq-default-20261208-064932`。这些网关配置本身不在本仓库里。
-
-回滚到 8080：
-
-```bash
-bash /home/yys/project/bigmodelproject/Strata-data/gsq/scripts/stop-8081-gsq.sh
-bash /home/yys/project/bigmodelproject/Strata-data/dflash2/scripts/start-8080-official.sh
-cd /home/yys/litellm-langfuse-monitoring/litellm && cp -p config.local.yaml.bak-before-gsq-default-20261208-064932 config.local.yaml && systemctl --user restart litellm-gateway
-cp -p "/mnt/c/Users/可乐/.config/magpie/providers.json.bak-before-gsq-default-20261208-064932" "/mnt/c/Users/可乐/.config/magpie/providers.json"
-cp -p /home/yys/.config/strata-frp/Caddyfile.bak-before-gsq-default-20261208-064932 /home/yys/.config/strata-frp/Caddyfile && systemctl --user restart strata-frp-ingress
-```
-
-## 8. 源码
-
-`src/` 是 `git archive 25745511` 导出的完整源码快照，8866 个文件，解开约 171MB，最大的单个文件约 9.6MB，没有超过 GitHub 100MB 单文件限制，所以直接作为普通目录放进仓库，没有用 submodule。快照不含 `.git` 和 `build-sm86`。Strata 使用 MIT 许可证，见 `src/LICENSE`。
-
-PR #8514 的合并结果和冲突处理见 [patches/README.md](patches/README.md)。
-
-## 9. 风险与待办
-
-- 磁盘用到 94%，剩约 65GB，其中 BF16 n-gram 表占 41GB。可以试试 21.8GB 的 Q8_0 版本（还没测）。
-- 8081 没设 API key，又监听 0.0.0.0，局域网里谁都能访问。
-- 长上下文、大段提示词的场景 prefill 偏慢，必要时可以临时切回 8080。
-- Windows 端 Magpie 需要重启才会用上新地址；麒麟 VM 上的 Magpie 还没核实；CPA 里 `strata-local` 和 `speedy` 两个条目还直连 8080。
+- **网络安全**：`configs/gsq-iq3xxs-3080opt-320k-8081.json` 监听 `0.0.0.0:8081` 且未设 `api_key`，同时开启了 `"api_monitor": true`（内存保留最近 100 条请求的 prompt 和回答，`/api-monitor` 对所有能访问 `8081` 的设备可读）。仅限可信内网使用；若暴露到不可信网络，应改为 `127.0.0.1`、配置 `api_key` 或关闭 `api_monitor`。
+- **超长上下文外推提示**：引擎启动日志会提示 `--max-context 327680` 超过模型原生训练长度 `262,144` 且未开启 RoPE 缩放；若实际使用超过 `262K` 发现检索退化，可加上 `--rope-scaling yarn --rope-scale 1.25`。
+- **多路 CPU 亲和性**：`start-8081-3080opt.sh` 保留 `taskset -c 0-23`，用于把 Strata 绑在双路 Xeon 的单颗物理 CPU 内避免跨路 QPI 延迟；单路平台可移除该前缀。
+- **散热边界**：切勿照搬原生 Linux 玩家的 `320 W` 功耗墙或固定 `40%` 风扇。
+- **回滚**：停止当前服务后，用原有 `Strata-gsq-0230` 目录及 `gsq-iq3s-dflash2-s6-8081-0230.json` / `gsq-iq3s-mtp1207-dflash2-s6-8081-0230.json` 重新拉起即可。

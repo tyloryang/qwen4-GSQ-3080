@@ -1,0 +1,723 @@
+{
+ "label": "0230-3080opt-320k-zero-doorbell",
+ "port": 8081,
+ "started": "2026-12-14 22:31:00 CST",
+ "groups": {
+  "chat": {
+   "runs": [
+    {
+     "wall_s": 3.909531593322754,
+     "ttft_s": 0.32900524139404297,
+     "usage": {
+      "prompt_tokens": 88,
+      "completion_tokens": 512,
+      "total_tokens": 600,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 512
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 88,
+      "prompt_ms": 299.4,
+      "prompt_per_token_ms": 3.402,
+      "prompt_per_second": 293.9,
+      "predicted_n": 512,
+      "predicted_ms": 3595.9,
+      "predicted_per_token_ms": 7.023,
+      "predicted_per_second": 142.4,
+      "draft_n": 451,
+      "draft_n_accepted": 246
+     },
+     "chunks": 512,
+     "text_chars": 0,
+     "reasoning_chars": 1598,
+     "text_head": "",
+     "completion_tokens": 512,
+     "prompt_tokens": 88,
+     "client_decode_tps": 142.75273941024903,
+     "client_prefill_tps": 267.47294245870137,
+     "srv_prefill_tps": 293.9,
+     "srv_decode_tps": 142.4,
+     "srv_prompt_n": 88,
+     "srv_cache_n": 0
+    },
+    {
+     "wall_s": 3.9983437061309814,
+     "ttft_s": 0.290053129196167,
+     "usage": {
+      "prompt_tokens": 89,
+      "completion_tokens": 512,
+      "total_tokens": 601,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 512
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 89,
+      "prompt_ms": 256.1,
+      "prompt_per_token_ms": 2.878,
+      "prompt_per_second": 347.5,
+      "predicted_n": 512,
+      "predicted_ms": 3723.2,
+      "predicted_per_token_ms": 7.272,
+      "predicted_per_second": 137.5,
+      "draft_n": 517,
+      "draft_n_accepted": 240
+     },
+     "chunks": 512,
+     "text_chars": 0,
+     "reasoning_chars": 1620,
+     "text_head": "",
+     "completion_tokens": 512,
+     "prompt_tokens": 89,
+     "client_decode_tps": 137.84703154688702,
+     "client_prefill_tps": 306.8403373087144,
+     "srv_prefill_tps": 347.5,
+     "srv_decode_tps": 137.5,
+     "srv_prompt_n": 89,
+     "srv_cache_n": 0
+    },
+    {
+     "wall_s": 3.5396766662597656,
+     "ttft_s": 0.23473215103149414,
+     "usage": {
+      "prompt_tokens": 91,
+      "completion_tokens": 512,
+      "total_tokens": 603,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 512
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 91,
+      "prompt_ms": 213.6,
+      "prompt_per_token_ms": 2.347,
+      "prompt_per_second": 426.0,
+      "predicted_n": 512,
+      "predicted_ms": 3311.2,
+      "predicted_per_token_ms": 6.467,
+      "predicted_per_second": 154.6,
+      "draft_n": 526,
+      "draft_n_accepted": 268
+     },
+     "chunks": 512,
+     "text_chars": 0,
+     "reasoning_chars": 1427,
+     "text_head": "",
+     "completion_tokens": 512,
+     "prompt_tokens": 91,
+     "client_decode_tps": 154.6437248593567,
+     "client_prefill_tps": 387.67590890346537,
+     "srv_prefill_tps": 426.0,
+     "srv_decode_tps": 154.6,
+     "srv_prompt_n": 91,
+     "srv_cache_n": 0
+    }
+   ],
+   "median": {
+    "prompt_tokens": 89,
+    "completion_tokens": 512,
+    "ttft_s": 0.29,
+    "client_prefill_tps": 306.84,
+    "client_decode_tps": 142.75,
+    "srv_prefill_tps": 347.5,
+    "srv_decode_tps": 142.4,
+    "wall_s": 3.91,
+    "vram_peak_mib": 19948
+   }
+  },
+  "code": {
+   "runs": [
+    {
+     "wall_s": 2.5983939170837402,
+     "ttft_s": 0.16042351722717285,
+     "usage": {
+      "prompt_tokens": 67,
+      "completion_tokens": 512,
+      "total_tokens": 579,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 512
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 67,
+      "prompt_ms": 136.0,
+      "prompt_per_token_ms": 2.03,
+      "prompt_per_second": 492.6,
+      "predicted_n": 512,
+      "predicted_ms": 2462.5,
+      "predicted_per_token_ms": 4.81,
+      "predicted_per_second": 207.9,
+      "draft_n": 521,
+      "draft_n_accepted": 354
+     },
+     "chunks": 511,
+     "text_chars": 0,
+     "reasoning_chars": 1777,
+     "text_head": "",
+     "completion_tokens": 512,
+     "prompt_tokens": 67,
+     "client_decode_tps": 209.72295687648722,
+     "client_prefill_tps": 417.6445022404197,
+     "srv_prefill_tps": 492.6,
+     "srv_decode_tps": 207.9,
+     "srv_prompt_n": 67,
+     "srv_cache_n": 0
+    },
+    {
+     "wall_s": 17.695211172103882,
+     "ttft_s": 0.12851428985595703,
+     "usage": {
+      "prompt_tokens": 68,
+      "completion_tokens": 512,
+      "total_tokens": 580,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 512
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 68,
+      "prompt_ms": 107.8,
+      "prompt_per_token_ms": 1.585,
+      "prompt_per_second": 630.8,
+      "predicted_n": 512,
+      "predicted_ms": 2764.1,
+      "predicted_per_token_ms": 5.399,
+      "predicted_per_second": 185.2,
+      "draft_n": 574,
+      "draft_n_accepted": 329
+     },
+     "chunks": 511,
+     "text_chars": 0,
+     "reasoning_chars": 1767,
+     "text_head": "",
+     "completion_tokens": 512,
+     "prompt_tokens": 68,
+     "client_decode_tps": 29.090449175164327,
+     "client_prefill_tps": 529.1240380833649,
+     "srv_prefill_tps": 630.8,
+     "srv_decode_tps": 185.2,
+     "srv_prompt_n": 68,
+     "srv_cache_n": 0
+    },
+    {
+     "wall_s": -12.09560227394104,
+     "ttft_s": -14.631913423538208,
+     "usage": {
+      "prompt_tokens": 67,
+      "completion_tokens": 512,
+      "total_tokens": 579,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 512
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 67,
+      "prompt_ms": 135.3,
+      "prompt_per_token_ms": 2.019,
+      "prompt_per_second": 495.2,
+      "predicted_n": 512,
+      "predicted_ms": 2545.8,
+      "predicted_per_token_ms": 4.972,
+      "predicted_per_second": 201.1,
+      "draft_n": 533,
+      "draft_n_accepted": 345
+     },
+     "chunks": 511,
+     "text_chars": 0,
+     "reasoning_chars": 1717,
+     "text_head": "",
+     "completion_tokens": 512,
+     "prompt_tokens": 67,
+     "client_decode_tps": 201.54109167113876,
+     "client_prefill_tps": -4.579032014515462,
+     "srv_prefill_tps": 495.2,
+     "srv_decode_tps": 201.1,
+     "srv_prompt_n": 67,
+     "srv_cache_n": 0
+    }
+   ],
+   "median": {
+    "prompt_tokens": 67,
+    "completion_tokens": 512,
+    "ttft_s": 0.13,
+    "client_prefill_tps": 417.64,
+    "client_decode_tps": 201.54,
+    "srv_prefill_tps": 495.2,
+    "srv_decode_tps": 201.1,
+    "wall_s": 2.6,
+    "vram_peak_mib": 19956
+   }
+  },
+  "zh": {
+   "runs": [
+    {
+     "wall_s": 3.3062825202941895,
+     "ttft_s": 0.2923007011413574,
+     "usage": {
+      "prompt_tokens": 69,
+      "completion_tokens": 512,
+      "total_tokens": 581,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 512
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 69,
+      "prompt_ms": 264.6,
+      "prompt_per_token_ms": 3.835,
+      "prompt_per_second": 260.8,
+      "predicted_n": 512,
+      "predicted_ms": 3036.3,
+      "predicted_per_token_ms": 5.93,
+      "predicted_per_second": 168.6,
+      "draft_n": 465,
+      "draft_n_accepted": 291
+     },
+     "chunks": 512,
+     "text_chars": 0,
+     "reasoning_chars": 1015,
+     "text_head": "",
+     "completion_tokens": 512,
+     "prompt_tokens": 69,
+     "client_decode_tps": 169.62012311033237,
+     "client_prefill_tps": 236.05827741970216,
+     "srv_prefill_tps": 260.8,
+     "srv_decode_tps": 168.6,
+     "srv_prompt_n": 69,
+     "srv_cache_n": 0
+    },
+    {
+     "wall_s": 3.400015115737915,
+     "ttft_s": 0.27858424186706543,
+     "usage": {
+      "prompt_tokens": 69,
+      "completion_tokens": 512,
+      "total_tokens": 581,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 512
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 69,
+      "prompt_ms": 250.6,
+      "prompt_per_token_ms": 3.632,
+      "prompt_per_second": 275.3,
+      "predicted_n": 512,
+      "predicted_ms": 3127.6,
+      "predicted_per_token_ms": 6.109,
+      "predicted_per_second": 163.7,
+      "draft_n": 489,
+      "draft_n_accepted": 274
+     },
+     "chunks": 511,
+     "text_chars": 0,
+     "reasoning_chars": 708,
+     "text_head": "",
+     "completion_tokens": 512,
+     "prompt_tokens": 69,
+     "client_decode_tps": 163.74187954120876,
+     "client_prefill_tps": 247.68091525049488,
+     "srv_prefill_tps": 275.3,
+     "srv_decode_tps": 163.7,
+     "srv_prompt_n": 69,
+     "srv_cache_n": 0
+    },
+    {
+     "wall_s": 3.82654070854187,
+     "ttft_s": 0.2662971019744873,
+     "usage": {
+      "prompt_tokens": 69,
+      "completion_tokens": 512,
+      "total_tokens": 581,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 287
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 69,
+      "prompt_ms": 239.9,
+      "prompt_per_token_ms": 3.477,
+      "prompt_per_second": 287.6,
+      "predicted_n": 512,
+      "predicted_ms": 3547.7,
+      "predicted_per_token_ms": 6.929,
+      "predicted_per_second": 144.3,
+      "draft_n": 495,
+      "draft_n_accepted": 245
+     },
+     "chunks": 503,
+     "text_chars": 312,
+     "reasoning_chars": 661,
+     "text_head": "## 京都两日：秋日慢行\n\n**第一天：东山红叶**\n\n清晨六点出发，避开人潮走进清水寺。秋日的木廊被枫叶染成暖色，脚下是音羽瀑布的清冽水声。沿二年坂、三年坂下行，可在小路旁的老铺买一枚抹茶和菓子当早点。上午转往永观堂——这里被称为京都最壮观的枫景，红叶倒映在放生池里，比清水寺更安静。\n\n午餐吃一碗鳗鱼饭或荞麦面，约1500日元。下午乘巴士前往东福寺，通天桥一带的枫叶隧道是赏枫名所；若嫌喧闹，可改",
+     "completion_tokens": 512,
+     "prompt_tokens": 69,
+     "client_decode_tps": 143.5863898210658,
+     "client_prefill_tps": 259.10909089281256,
+     "srv_prefill_tps": 287.6,
+     "srv_decode_tps": 144.3,
+     "srv_prompt_n": 69,
+     "srv_cache_n": 0
+    }
+   ],
+   "median": {
+    "prompt_tokens": 69,
+    "completion_tokens": 512,
+    "ttft_s": 0.28,
+    "client_prefill_tps": 247.68,
+    "client_decode_tps": 163.74,
+    "srv_prefill_tps": 275.3,
+    "srv_decode_tps": 163.7,
+    "wall_s": 3.4,
+    "vram_peak_mib": 19970
+   }
+  },
+  "doc4k": {
+   "runs": [
+    {
+     "wall_s": 8.174258708953857,
+     "ttft_s": 5.92629861831665,
+     "usage": {
+      "prompt_tokens": 3932,
+      "completion_tokens": 256,
+      "total_tokens": 4188,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 84
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 3932,
+      "prompt_ms": 5899.5,
+      "prompt_per_token_ms": 1.5,
+      "prompt_per_second": 666.5,
+      "predicted_n": 256,
+      "predicted_ms": 2249.0,
+      "predicted_per_token_ms": 8.785,
+      "predicted_per_second": 113.8,
+      "draft_n": 261,
+      "draft_n_accepted": 149
+     },
+     "chunks": 254,
+     "text_chars": 623,
+     "reasoning_chars": 384,
+     "text_head": "The document is not an installation guide; it's an optimization specification for running one already-built model on Intel Arc A770 hardware. On the \"install\" side it only records the environment: a l",
+     "completion_tokens": 256,
+     "prompt_tokens": 3932,
+     "client_decode_tps": 113.48011989843583,
+     "client_prefill_tps": 663.4832723155747,
+     "srv_prefill_tps": 666.5,
+     "srv_decode_tps": 113.8,
+     "srv_prompt_n": 3932,
+     "srv_cache_n": 0
+    },
+    {
+     "wall_s": 23.347487211227417,
+     "ttft_s": 6.286491870880127,
+     "usage": {
+      "prompt_tokens": 3935,
+      "completion_tokens": 256,
+      "total_tokens": 4191,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 198
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 3935,
+      "prompt_ms": 6263.2,
+      "prompt_per_token_ms": 1.592,
+      "prompt_per_second": 628.3,
+      "predicted_n": 256,
+      "predicted_ms": 2266.3,
+      "predicted_per_token_ms": 8.853,
+      "predicted_per_second": 113.0,
+      "draft_n": 275,
+      "draft_n_accepted": 144
+     },
+     "chunks": 255,
+     "text_chars": 232,
+     "reasoning_chars": 770,
+     "text_head": "**Short answer: the document is not an installation guide.** It is an optimization/benchmarking specification for running an existing model — the Qwen3.8-Flash-Next Coder IQ1_M pack — on a single Inte",
+     "completion_tokens": 256,
+     "prompt_tokens": 3935,
+     "client_decode_tps": 14.947115346788344,
+     "client_prefill_tps": 625.9452936267121,
+     "srv_prefill_tps": 628.3,
+     "srv_decode_tps": 113.0,
+     "srv_prompt_n": 3935,
+     "srv_cache_n": 0
+    },
+    {
+     "wall_s": -6.72873067855835,
+     "ttft_s": -8.951021194458008,
+     "usage": {
+      "prompt_tokens": 3935,
+      "completion_tokens": 256,
+      "total_tokens": 4191,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 80
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 3935,
+      "prompt_ms": 5810.0,
+      "prompt_per_token_ms": 1.476,
+      "prompt_per_second": 677.3,
+      "predicted_n": 256,
+      "predicted_ms": 2236.0,
+      "predicted_per_token_ms": 8.734,
+      "predicted_per_second": 114.5,
+      "draft_n": 265,
+      "draft_n_accepted": 140
+     },
+     "chunks": 254,
+     "text_chars": 686,
+     "reasoning_chars": 385,
+     "text_head": "This document is not an installation guide; it is an optimization specification for running one model on one GPU. It assumes an existing setup: a local Strata v0.1.40.3 checkout at a recorded commit, ",
+     "completion_tokens": 256,
+     "prompt_tokens": 3935,
+     "client_decode_tps": 114.79767151936743,
+     "client_prefill_tps": -439.6146444649624,
+     "srv_prefill_tps": 677.3,
+     "srv_decode_tps": 114.5,
+     "srv_prompt_n": 3935,
+     "srv_cache_n": 0
+    }
+   ],
+   "median": {
+    "prompt_tokens": 3935,
+    "completion_tokens": 256,
+    "ttft_s": 5.93,
+    "client_prefill_tps": 625.95,
+    "client_decode_tps": 113.48,
+    "srv_prefill_tps": 666.5,
+    "srv_decode_tps": 113.8,
+    "wall_s": 8.17,
+    "vram_peak_mib": 19935
+   }
+  },
+  "doc32k": {
+   "runs": [
+    {
+     "wall_s": 56.10930514335632,
+     "ttft_s": 53.90889811515808,
+     "usage": {
+      "prompt_tokens": 37281,
+      "completion_tokens": 256,
+      "total_tokens": 37537,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 256
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 37281,
+      "prompt_ms": 53686.0,
+      "prompt_per_token_ms": 1.44,
+      "prompt_per_second": 694.4,
+      "predicted_n": 256,
+      "predicted_ms": 2282.9,
+      "predicted_per_token_ms": 8.918,
+      "predicted_per_second": 112.1,
+      "draft_n": 259,
+      "draft_n_accepted": 143
+     },
+     "chunks": 256,
+     "text_chars": 0,
+     "reasoning_chars": 967,
+     "text_head": "",
+     "completion_tokens": 256,
+     "prompt_tokens": 37281,
+     "client_decode_tps": 115.9815370368061,
+     "client_prefill_tps": 691.555592925713,
+     "srv_prefill_tps": 694.4,
+     "srv_decode_tps": 112.1,
+     "srv_prompt_n": 37281,
+     "srv_cache_n": 0
+    },
+    {
+     "wall_s": 58.29376792907715,
+     "ttft_s": 56.505232095718384,
+     "usage": {
+      "prompt_tokens": 37282,
+      "completion_tokens": 256,
+      "total_tokens": 37538,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 65
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 37282,
+      "prompt_ms": 56444.9,
+      "prompt_per_token_ms": 1.514,
+      "prompt_per_second": 660.5,
+      "predicted_n": 256,
+      "predicted_ms": 1794.5,
+      "predicted_per_token_ms": 7.01,
+      "predicted_per_second": 142.7,
+      "draft_n": 258,
+      "draft_n_accepted": 152
+     },
+     "chunks": 255,
+     "text_chars": 739,
+     "reasoning_chars": 266,
+     "text_head": "Strata (v0.2.27) runs language models locally via a desktop app, Terminal app, and inference engine. There are two install routes: the Terminal (`curl ... install.sh`, or `install.ps1` on Windows), wh",
+     "completion_tokens": 256,
+     "prompt_tokens": 37282,
+     "client_decode_tps": 142.61612897418956,
+     "client_prefill_tps": 659.7973075634,
+     "srv_prefill_tps": 660.5,
+     "srv_decode_tps": 142.7,
+     "srv_prompt_n": 37282,
+     "srv_cache_n": 0
+    },
+    {
+     "wall_s": 58.70933699607849,
+     "ttft_s": 56.54074764251709,
+     "usage": {
+      "prompt_tokens": 37281,
+      "completion_tokens": 256,
+      "total_tokens": 37537,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 112
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 37281,
+      "prompt_ms": 56408.4,
+      "prompt_per_token_ms": 1.513,
+      "prompt_per_second": 660.9,
+      "predicted_n": 256,
+      "predicted_ms": 2196.1,
+      "predicted_per_token_ms": 8.579,
+      "predicted_per_second": 116.6,
+      "draft_n": 244,
+      "draft_n_accepted": 142
+     },
+     "chunks": 253,
+     "text_chars": 628,
+     "reasoning_chars": 487,
+     "text_head": "**Installing and running models (Strata 0.2.27)**\n\nThere are two routes, and you pick one: the Terminal (`strata launch`) for anyone with a shell, or the desktop app installer per system (Windows x64,",
+     "completion_tokens": 256,
+     "prompt_tokens": 37281,
+     "client_decode_tps": 117.66036246362262,
+     "client_prefill_tps": 659.3651756377857,
+     "srv_prefill_tps": 660.9,
+     "srv_decode_tps": 116.6,
+     "srv_prompt_n": 37281,
+     "srv_cache_n": 0
+    }
+   ],
+   "median": {
+    "prompt_tokens": 37281,
+    "completion_tokens": 256,
+    "ttft_s": 56.51,
+    "client_prefill_tps": 659.8,
+    "client_decode_tps": 117.66,
+    "srv_prefill_tps": 660.9,
+    "srv_decode_tps": 116.6,
+    "wall_s": 58.29,
+    "vram_peak_mib": 19959
+   }
+  }
+ },
+ "warmup": {
+  "wall_s": 0.8252620697021484,
+  "ttft_s": 0.4429290294647217,
+  "usage": {
+   "prompt_tokens": 90,
+   "completion_tokens": 64,
+   "total_tokens": 154,
+   "prompt_tokens_details": {
+    "cached_tokens": 0
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 64
+   }
+  },
+  "timings": {
+   "cache_n": 0,
+   "prompt_n": 90,
+   "prompt_ms": 406.6,
+   "prompt_per_token_ms": 4.518,
+   "prompt_per_second": 221.3,
+   "predicted_n": 64,
+   "predicted_ms": 395.0,
+   "predicted_per_token_ms": 6.172,
+   "predicted_per_second": 162.0,
+   "draft_n": 62,
+   "draft_n_accepted": 39
+  },
+  "chunks": 64,
+  "text_chars": 0,
+  "reasoning_chars": 265,
+  "text_head": "",
+  "completion_tokens": 64,
+  "prompt_tokens": 90,
+  "client_decode_tps": 165.51506002588198,
+  "client_prefill_tps": 203.19282325831006,
+  "srv_prefill_tps": 221.3,
+  "srv_decode_tps": 162.0,
+  "srv_prompt_n": 90,
+  "srv_cache_n": 0
+ },
+ "finished": "2026-12-14 22:34:49 CST"
+}
