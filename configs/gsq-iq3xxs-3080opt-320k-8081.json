@@ -14,7 +14,7 @@
   "--expert-cache",
   "auto",
   "--prefill",
-  "4096",
+  "8192",
   "--max-context",
   "327680",
   "--kv",
@@ -85,11 +85,10 @@
  "drafting": "dflash2",
  "env": {
   "STRATA_NO_ARENA_THP": "1",
-  "STRATA_DECODE_TIMING": "1",
   "STRATA_TOPK_SPLIT_AT": "65536",
   "STRATA_3080_HEAD_IL": "1",
   "STRATA_3080_DF2": "1",
-  "STRATA_LFUSE": "0",
+  "STRATA_LFUSE": "1",
   "STRATA_SELECT_TWO_PASS": "1"
  },
  "dflash2": {

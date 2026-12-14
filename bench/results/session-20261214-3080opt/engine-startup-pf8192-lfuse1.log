@@ -1,0 +1,80 @@
+[strata] 2026-12-15 00:09:48 engine started: /home/yys/project/bigmodelproject/Strata-gsq-0230-3080opt/build-sm86/strata --serve --draft dflash2 --pack /home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/pack-GSQ-RCO-IQ3_XXS --native /home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/trunk40-GSQ-RCO-IQ3_XXS.gguf --native-dense-gguf /home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/trunk40-GSQ-RCO-IQ3_XXS.gguf --ple-gguf /home/yys/project/bigmodelproject/strata-3080-author/downloads/Qwen4-35B-A3B-ngram-Q8_0.gguf --expert-profile /home/yys/project/bigmodelproject/strata-3080-author/models/expert-profile.bin --expert-cache auto --prefill 8192 --max-context 327680 --kv k8v4 --kv-resident 196608 --vram-reserve-mib 512 --spec 8 --prompt-cache 12 --prompt-cache-spread --conversation-cache-mib 24576 --conversation-cache-slots 8 --conversation-cache-min-tokens 8192 --conversation-spill-dir /home/yys/project/bigmodelproject/Strata-data/gsq/spill --conversation-cache-park-gain 4096 --conversation-cache-rewind-keep 4096 --draft-fallback none --draft-model /home/yys/project/bigmodelproject/strata-3080-author/downloads/dflash2-q4_0-sel4.pack --draft-tap block-input --draft-conf 0.35 --mtp-draft-vocab /home/yys/project/bigmodelproject/strata-3080-author/src/terminal/data/draft_vocab.bin --draft-cap 64 --lookup-max-t 64 --lookup-sizes 16,32,48,64
+strata: sm_86 (Ampere): 18 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): ADAPT_LAG CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 GU_SWIGLU QSA_ROWS B6_MMVQ_ROWS DEQUANT_SIDE PLE_COMPACT PLE_COPY_STREAM HC_UPMIX Q80_ROWS1 EXP_MODE PREFILL_CPU_SHARE_NT QFUSE SMALL_UNR VERIFY_DEVICE_HITS
+strata generate: memory guard: limit 98.2 GiB (source: meminfo), current 19.9 GiB, reclaimable cache credited 0.0 GiB; available 78.3 GiB (MemAvailable 78.3 GiB), floor 2560 MiB
+strata generate: PCIe probe: 12.3 GB/s host->device (best of 12.2 12.3 12.2 12.2) -> pcie_frac 0.34 (default 0.55)
+strata generate: STRATA_VERIFY_DEVICE_HITS=1 -> pcie_frac 0.00 (on-device VRAM hit planning; pass --pcie-frac or STRATA_VERIFY_DEVICE_HITS=0 to override)
+strata generate: CPU expert kernels: AVX-2
+strata generate: WARNING: --max-context 327680 is past the model's trained context of 262144 and no rope scaling is active: positions past it rotate by angles the model never saw, and it can lose track there. To extend the context: --rope-scaling yarn --rope-scale 1.25 (what setup writes above 262144)
+strata generate: native pack: /home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/pack-GSQ-RCO-IQ3_XXS experts (largest blob 1.35 MB), token embedding BF16 in mapped host memory (970 MiB, 19.2 s)
+strata generate: 172 MiB of weights loaded from /home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/pack-GSQ-RCO-IQ3_XXS in 2.9 s (392 canonical tensors skipped: served natively)
+strata: STRATA_HC_Q8=1: 0.33 GiB of Q8_0 hyper-connection projections for the verify read
+strata generate: 494 native projection matrices, 1241.47 MiB of weights, in 18.4 s
+strata: the PLE table (20.3 GiB) was not locked in RAM: this program may lock only 0.1 GiB (RLIMIT_MEMLOCK). It still works, with the table's pages faulted in but reclaimable; the lock was measured up to 6% faster in decode (#4671). In a systemd service set LimitMEMLOCK=infinity, elsewhere run `ulimit -l unlimited`
+strata generate: --ple-io ram chosen by the residency policy (the table is 20.3 GiB, the expert arena still to fill 5.1 GiB and 77.0 GiB of RAM is available; STRATA_PLE_AUTO_RAM=0 keeps the direct reads, --ple-io direct forces them)
+strata generate: PLE table loaded (not locked) (--ple-io ram chosen by the residency policy) in 22.5 s
+strata generate: profile /home/yys/project/bigmodelproject/strata-3080-author/models/expert-profile.bin: 10240 ranked pairs, built for 10240 slots
+strata: KV streaming: the host copy is pinned with cudaHostRegister
+strata generate: KV streaming: 196608 of 327680 cells per QSA layer in VRAM, the K/V in 2.49 GiB of pinned RAM
+strata generate: PLE on, table 160003584 rows of /home/yys/project/bigmodelproject/strata-3080-author/downloads/Qwen4-35B-A3B-ngram-Q8_0.gguf
+strata generate: experimental native Q6_K head, 417177600 bytes, in 11.9 s
+strata generate: GPU 0: NVIDIA GeForce RTX 3080, compute capability 8.6
+strata prefill: warmed the BF16 and FP16 GEMM libraries on GPU 0 in 106741 ms (STRATA_PREFILL_WARM=0 skips)
+strata generate: expert arena read through the file cache (buffered (not Windows))
+strata generate: expert arena: cudaHostRegister PORTABLE ok; hugetlb 2 MB pages
+strata generate: loaded 11.28 GiB at 0.29 GiB/s
+strata generate: GPU host-callback thread started before host-core pinning
+strata generate: CPU pool tasks/phase: 36 (automatic), participating threads: 12
+strata generate: CPU pool: 11 workers by default (12 physical cores, 24 logical processors; bounded by every physical core but the host's)
+strata generate: 11 pool workers on logical processors 2,4,6,8,10,12,14,16,18,20,22, the host thread on 0 (draining too) (--host-core first)
+strata generate: CPU workers on logical processors 2,4,...,22 (11 workers, one per physical core; host on 0)
+strata aux cpus: threads that are neither pool workers nor the host go to CPUs 1 (off at start; a request's aux_cpus=1 turns it on)
+strata generate: expert cache auto: 13.92 GiB free, 512 MiB reserved (+338 MiB for the draft head, +256 MiB for what is allocated after the cache) -> 10240 slots
+strata generate: expert cache 10240 slots, 11.28 GiB of VRAM; policy is
+strata generate: the GPU computes the experts in the cache; it rounds differently from the CPU,
+                 so a reply can differ slightly from a run without the cache (same quality:
+                 bench/results/2026-09-27-cache-parity).
+                 PROFILE, ranked by routing frequency, no eviction.
+strata generate: pre-filled 10240 of 10240 slots from the profile in 1.7 s (7258 MB/s); slot 0 verified
+strata generate: R4 hit path ON - resident experts are computed on the GPU
+strata generate: 11 expert-pool workers + the host thread
+strata generate: session is up (engine 0.1.79)
+strata generate: token graph hit path: 10240 resident experts, decided on the device
+strata: prompt kernels: chunks of 1024 tokens or more run 39 of 40 layers on the fused kernels and 1 on the FP16 path; shorter chunks run 39 on the staged fused entry and 1 on the FP16 path.
+strata serve: every expert is in the GPU cache (10240 of 10240): the CPU prefill share has nothing to take, so it is not armed by default (STRATA_PREFILL_CPU_SHARE=auto forces it)
+strata serve: the prompt path borrows 3018 CUDA0 cache slots (3.33 GiB)
+strata hc: CUDA0: the hyper-connection read runs as staged (the norm per token and stream, the down projection's activations staged ahead by cp.async); checked bit for bit against the plain read on this card (STRATA_HC_SPLIT=1 or 0 for the earlier ones)
+strata verify: window up to 64 tokens, 304.6 MiB of device buffers (100% VRAM resident: zero-doorbell graph)
+strata dflash2: 106299-token draft head (170.3 MiB), drafter 401 MiB of VRAM (Q4_0 weights)
+strata dflash2: selector codebooks: Q4_0 rows (about 174 MiB less than bf16)
+strata serve: DFlash2 drafter on (/home/yys/project/bigmodelproject/strata-3080-author/downloads/dflash2-q4_0-sel4.pack, graphs captured in 12 ms); windows up to 64 tokens; no MTP layer is loaded (--draft-fallback none)
+strata serve: conversation cache: SSD tier in /home/yys/project/bigmodelproject/Strata-data/gsq/spill/202237-81c31ad4b624e320, up to 32768 MiB, 1 folder of ended engines removed
+strata serve: adaptive overlap: off: not with STRATA_ADAPT_LAG / STRATA_ADAPT_NOWAIT
+strata serve: 1629 MiB of VRAM free with everything loaded
+strata serve: after the expert cache was written 2161 MiB were free; 532 MiB were taken since (priced: 338 MiB of draft head and buffers + 256 MiB for the rest), 194 MiB of it for the rest
+strata verify: capturing the 1-token window (1633 MiB of VRAM free)
+strata verify: captured the 1-token window (upload no error, sync no error) in 1089.0 ms
+strata verify: capturing the 2-token window (1609 MiB of VRAM free)
+strata verify: captured the 2-token window (upload no error, sync no error) in 53.9 ms
+strata verify: capturing the 3-token window (1617 MiB of VRAM free)
+strata verify: captured the 3-token window (upload no error, sync no error) in 15.2 ms
+strata verify: capturing the 4-token window (1600 MiB of VRAM free)
+strata verify: captured the 4-token window (upload no error, sync no error) in 4150.9 ms
+strata verify: capturing the 5-token window (1596 MiB of VRAM free)
+strata verify: captured the 5-token window (upload no error, sync no error) in 4757.4 ms
+strata verify: capturing the 6-token window (1581 MiB of VRAM free)
+strata verify: captured the 6-token window (upload no error, sync no error) in 6791.3 ms
+strata verify: capturing the 7-token window (1592 MiB of VRAM free)
+strata verify: captured the 7-token window (upload no error, sync no error) in 5238.8 ms
+strata verify: capturing the 8-token window (1581 MiB of VRAM free)
+strata verify: captured the 8-token window (upload no error, sync no error) in 114.0 ms
+strata verify: capturing the 16-token window (1548 MiB of VRAM free)
+strata verify: captured the 16-token window (upload no error, sync no error) in 146.3 ms
+strata verify: capturing the 32-token window (1565 MiB of VRAM free)
+strata verify: captured the 32-token window (upload no error, sync no error) in 118.1 ms
+strata verify: capturing the 48-token window (1533 MiB of VRAM free)
+strata verify: captured the 48-token window (upload no error, sync no error) in 285.3 ms
+strata verify: capturing the 64-token window (1531 MiB of VRAM free)
+strata verify: captured the 64-token window (upload no error, sync no error) in 294.9 ms
+strata serve: window warm-up: ms per width 1:66 2:69 3:73 4:206 5:183 6:195 7:132 8:106 16:126 32:166 48:52 64:60, total 24519 ms
+strata serve: --lookup-max-t 64: MTP windows up to 8 tokens, window sizes 1,2,3,4,5,6,7,8,16,32,48,64
+strata serve: prompt 26 tokens = 0 reused + 26 read in 90 ms (290.2 tok/s), 3 generated in 25 ms (118.1 tok/s), drafts accepted 1 of 6, 1 checkpoints

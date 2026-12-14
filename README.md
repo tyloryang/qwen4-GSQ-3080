@@ -1,8 +1,8 @@
 # qwen4-GSQ-3080
 
-本版本在单张 RTX 3080 20 GB（WSL2 Ubuntu-24.04）上用 `Strata v0.2.30`（`strata 0.1.79`）加 68-SM 专项补丁运行 `Qwen4-35B-A3B GSQ-RCO IQ3_XXS`，同时保住 `327,680` 上下文和全部 `10,240 / 10,240` 专家常驻显存（零门铃图），思考模式解码中位数达到 `167.5–214.7 tok/s`（`doc32k` Prefill `2,898.9 tok/s`，关思考 64 窗口代码改写单次 `359.0 tok/s`），相比原 `0230` 基线解码提升 `18.3%–27.5%`、长文 Prefill 提升 `65.5%`。
+本版本在单张 RTX 3080 20 GB（WSL2 Ubuntu-24.04）上用 `Strata v0.2.30`（`strata 0.1.79`）加 68-SM 专项补丁运行 `Qwen4-35B-A3B GSQ-RCO IQ3_XXS`，同时保住 `327,680` 上下文和全部 `10,240 / 10,240` 专家常驻显存（零门铃图），思考模式解码中位数达到 `185.4–222.5 tok/s`（`code` 峰值 `245.4 tok/s`，`doc32k` Prefill `3,381.0 tok/s`，关思考 64 窗口代码改写单次 `345.1–359.0 tok/s`），相比原 `0230` 基线解码提升 `24.1%–47.2%`、长文 Prefill 提升 `93.0%`。
 
-更新日期：2026-12-14。测试机：`cole007`（Windows + WSL2 Ubuntu-24.04，双路 Intel Xeon E5-2678 v3，WSL 可见 `98 GiB` 内存，RTX 3080 `20,480 MiB`，驱动 `610.88`，CUDA `13.0`，功耗上限 `230 W`，`PCIe Gen3 x16`）。
+更新日期：2026-12-15。测试机：`cole007`（Windows + WSL2 Ubuntu-24.04，双路 Intel Xeon E5-2678 v3，WSL 可见 `98 GiB` 内存，RTX 3080 `20,480 MiB`，驱动 `610.88`，CUDA `13.0`，功耗上限 `230 W`，`PCIe Gen3 x16`）。
 
 ---
 
@@ -15,7 +15,7 @@ qwen4-GSQ-3080/
 │   └── 2026-12-07-initial-iq3xxs.md                   初版部署记录归档（25745511 / int8 KV / BF16 PLE）
 ├── src/                                               当前最优版完整源码快照（9,463 文件，168.8 MiB，MIT）
 ├── configs/
-│   ├── gsq-iq3xxs-3080opt-320k-8081.json              当前默认最优配置（IQ3_XXS，320K，kv-resident 196608）
+│   ├── gsq-iq3xxs-3080opt-320k-8081.json              当前默认最优配置（IQ3_XXS，320K，kv-resident 196608，prefill 8192，LFUSE=1）
 │   ├── gsq-iq3s-3080opt-229k-8081.json                高精度备用配置（IQ3_S，229K，kv-resident 163840）
 │   ├── gsq-dflash2-s6-8081.json                       2026-12-07 历史配置
 │   ├── gsq-dflash2-s6-8081-ctx262k.json               2026-12-07 历史配置
@@ -37,7 +37,7 @@ qwen4-GSQ-3080/
     ├── quality.py                                     8 题质量抽测脚本
     ├── run-gsq-test.sh                                历史一键测试脚本
     └── results/
-        ├── session-20261214-3080opt/                  2026-12-14 四组对照原始 JSON/Log 及启动日志
+        ├── session-20261214-3080opt/                  2026-12-14/15 五组对照原始 JSON/Log 及启动日志
         ├── session-20261207-222937/                   2026-12-07 历史数据
         └── deploy-logs/                               下载与转换日志
 ```
@@ -48,31 +48,34 @@ qwen4-GSQ-3080/
 
 ## 2. 优化了哪些内容
 
-### 2.1 六项核心改动
+### 2.1 七项核心改动
 
 1. **引擎升级并移植 68-SM RTX 3080 补丁**：以 `Strata-gsq-0230`（`884d957ed`，`strata 0.1.79`）为基线合入 12 文件补丁，开启 `STRATA_3080_DF2=1`（针对 68 SM Ampere 上 `Q4_0` DFlash2 投影表）、`STRATA_3080_HEAD_IL=1`（`Q6_K` 输出头预取）和 `STRATA_TOPK_SPLIT_AT=65536`（超 64K 切分段 Top-K 图），并用 `-DSTRATA_WINDOW_MAX_T=64` 编译。
 2. **PLE 表从 `BF16`（`38.1 GiB`）改为 `Q8_0`（`20.3 GiB`）**：省下约 `17.8 GiB` 系统内存，热启动从 6–14 分钟缩短到约 `46 s`（专家加载 `35 s`），消除了 `98 GiB` 内存下未锁定大表引发的缺页卡顿（此前 `2026-12-14 20:29` 切换 `mtp1207` 时曾掉到 `0.4–13.6 tok/s`）。
 3. **DFlash2 草稿头换为 `Q4_0 sel4` + 裁剪词表**：从 `qwen4-dflash2.q8_0.pack`（`515 MB`，`248,320` 词表，`397.9 MiB` draft head）切到 `dflash2-q4_0-sel4.pack`（`222.7 MB`）+ `draft_vocab.bin`（`106,299` 词表，`170.3 MiB` draft head，drafter `401 MiB`），同时移除旧脚本里的 `STRATA_DF2_HEAD=native`（该变量会绕过裁剪词表）。
 4. **主模型切到 `IQ3_XXS` 并配 STRP 专家排序**：`10,240` 个路由专家占用 `11.28 GiB`（比 `IQ3_S` 的 `12.22 GiB` 少约 `0.94 GiB`），使用 `f0eef274...` 的 `40×256` 排序文件，配置里保留全部旧模型别名。
-5. **按 WSL2 WDDM 显存边界校准 `--kv-resident 196608`**：全量 `327,680` 常驻显存（`kv_resident=0`）会让整卡占用升至 `19,959 / 20,480 MiB`（剩 `<300 MiB`），触发驱动显存外溢，使 `doc32k` Prefill 跌到 `660.9 tok/s`。改为 `--kv-resident 196608` 后，总上下文保持 `327,680`，`192K` 以内 KV 常驻显存，整卡峰值压到 `19,103 MiB`（压测后空闲 `1,163 MiB`），同时保住 `10,240 / 10,240` 专家零门铃图。
+5. **按 WSL2 WDDM 显存边界校准 `--kv-resident 196608`**：全量 `327,680` 常驻显存（`kv_resident=0`）会让整卡占用升至 `19,959 / 20,480 MiB`（剩 `<300 MiB`），触发驱动显存外溢，使 `doc32k` Prefill 跌到 `660.9 tok/s`。改为 `--kv-resident 196608` 后，总上下文保持 `327,680`，`192K` 以内 KV 常驻显存，整卡压测峰值稳在 `19,103–19,572 MiB`（`>512 MiB` 安全线以上），同时保住 `10,240 / 10,240` 专家零门铃图。
 6. **64 窗口后缀查找与会话缓存防抖**：启用 `--spec 8 --draft-cap 64 --lookup-max-t 64 --lookup-sizes 16,32,48,64`，并沿用 `--conversation-spill-dir`、`--conversation-cache-park-gain 4096`、`--conversation-cache-rewind-keep 4096`、`--prompt-cache-spread`，避免高并发每轮重复拷贝 `1–2 GiB` 快照（此前 `evictions=2~9`、单次停驻耗时 `5.6–8.1 s`）。
+7. **2026-12-15 A/B 复调：`--prefill 8192` + `STRATA_LFUSE=1` + 去掉 `STRATA_DECODE_TIMING`**：在 `strata 0.1.79` 上打开 `STRATA_LFUSE=1` 并去掉诊断计时环境变量后，不触发 `8192` 分块的短提示（`chat`/`code`/`zh`）Decode 稳涨 `+3.6%–5.9%`；叠加 `--prefill 8192`（Prefill 阶段从 `1,930` 增至借用 `3,018` 个专家槽）后，`doc32k` Decode 再涨 `+15.5%`、Prefill 再涨 `+16.6%`。
 
-### 2.2 同口径实测对比（2026-12-14）
+### 2.2 同口径实测对比（2026-12-14 / 12-15）
 
 测试命令：`BENCH_THINK=1 BENCH_SERVER_SAMPLING=1 python bench/bench_opt_think.py --runs 3 --groups chat,code,zh,doc4k,doc32k`。表内为 3 轮中位数，吞吐取引擎日志 `srv_decode_tps` / `srv_prefill_tps`，原始记录见 [bench/results/session-20261214-3080opt/](bench/results/session-20261214-3080opt/)。
 
-| 场景 | 原 `0230` 基线<br>`IQ3_S` + `q8_0` df2 + `BF16 PLE` | `author-trial`<br>`9,314` 槽 + `reserve 1280` | `0230-3080opt` (`kv_resident=0`)<br>WDDM 余量 `<300 MiB` | 最优 `0230-3080opt`<br>`kv-resident 196608` + `10,240` 零门铃 | 相对原 `0230` |
+| 场景 | 原 `0230` 基线<br>`IQ3_S` + `q8_0` df2 + `BF16 PLE` | `author-trial`<br>`9,314` 槽 + `reserve 1280` | `3080opt` 初调<br>`pf4096` + `LFUSE=0` + `TIMING=1` | 当前最优 `3080opt`<br>`pf8192` + `LFUSE=1` + 去 `TIMING` | 相对原 `0230` |
 |---|---:|---:|---:|---:|---:|
-| `chat` Decode (tok/s) | 139.2 | 165.2 | 142.4 | **177.4**（峰值 179.7） | +27.4% |
-| `code` Decode (tok/s) | 176.3 | 199.7 | 201.1 | **214.7**（峰值 218.0） | +21.8% |
-| `zh` Decode (tok/s) | 151.9 | 161.4 | 163.7 | **183.3**（峰值 184.5） | +20.7% |
-| `doc4k` Decode / Prefill | 150.7 / 2,359.4（3.40 s） | 146.6 / 3,161.9（3.00 s） | 113.8 / 666.5（8.17 s） | **178.3 / 2,809.7（2.86 s）** | Decode +18.3% |
-| `doc32k` Decode / Prefill | 131.4 / 1,751.7（24.11 s） | 155.7 / 2,973.8（14.17 s） | 116.6 / 660.9（58.29 s） | **167.5 / 2,898.9（14.49 s）** | Decode +27.5%，Prefill +65.5% |
-| 整卡显存峰值 (MiB) | 19,523 | 19,655 | 19,959 | **19,103**（空闲 1,163） | 少 420 MiB |
+| `chat` Decode (tok/s) | 139.2 | 165.2 | 177.4 | **185.4**（峰值 190.2） | +33.2% |
+| `code` Decode (tok/s) | 176.3 | 199.7 | 214.7 | **222.5**（峰值 245.4） | +26.2% |
+| `zh` Decode (tok/s) | 151.9 | 161.4 | 183.3 | **194.2**（峰值 197.7） | +27.8% |
+| `doc4k` Decode / Prefill | 150.7 / 2,359.4（3.40 s） | 146.6 / 3,161.9（3.00 s） | 178.3 / 2,809.7（2.86 s） | **187.0 / 3,014.9（2.65 s）** | Decode +24.1%，Prefill +27.8% |
+| `doc32k` Decode / Prefill | 131.4 / 1,751.7（24.11 s） | 155.7 / 2,973.8（14.17 s） | 167.5 / 2,898.9（14.49 s） | **193.4 / 3,381.0（12.46 s，峰值 3,466.6）** | Decode +47.2%，Prefill +93.0% |
+| 整卡显存峰值 (MiB) | 19,523 | 19,655 | 19,103（空闲 1,163） | **19,572**（空闲 693，CUDA 空 1,629） | 安全 `>512 MiB` |
 
-另测一轮关思考、贪心、`64`-token 后缀窗口代码改写（`prompt=2,318`，`completion=512`，`temperature=0`，`seed=314159`，`reasoning_effort="none"`）：引擎输出 `512 generated in 1426 ms (359.0 tok/s)`，`drafts accepted 446 of 455`，`avg T 7.89`，`7.76 tokens/window`，`KV streaming: 99.74%` 命中显存。
+*(注：`kv_resident=0` 全塞 `327,680` KV 触及 WDDM 悬崖的对照数据也留在同目录 `bench-3080opt-kv0-wddm-cliff.*` 中：`doc32k` Prefill 跌至 `660.9 tok/s` / `58.29 s`。)*
 
-`bench_opt_think.py` 日志里个别 `code` 轮次的 `wall_s` 为负数，属脚本客户端计时问题，不影响引擎日志里的 `srv_decode_tps` 和 `srv_prefill_tps`。
+另测一轮关思考、贪心、`64`-token 后缀窗口代码改写（`prompt=2,318`，`completion=512`，`temperature=0`，`seed=314159`，`reasoning_effort="none"`）：初调轮为 `359.0 tok/s`（`446/455` 接受），本次 `pf8192 + LFUSE=1` 轮为 `345.1 tok/s`（`451/684` 接受，`suffix drafts: 83/313` 属单次推测分支波动）。
+
+`bench_opt_think.py` 日志里个别轮次的 `wall_s` 为负数（约 `-12 s`）或偏大（约 `+17.9 s`），来自 WSL2/Windows 约 15 秒的时钟跳变，不影响引擎内部单调时钟统计的 `srv_decode_tps` 和 `srv_prefill_tps`。
 
 ---
 
@@ -162,15 +165,15 @@ bash qwen4-GSQ-3080/scripts/stop-8081-gsq.sh
 
 ### 3.5 启动验收检查
 
-打开 `bench/results/session-20261214-3080opt/engine-startup-kv192k.log` 对照本机引擎日志，确认出现以下 6 行：
+打开 `bench/results/session-20261214-3080opt/engine-startup-pf8192-lfuse1.log` 对照本机引擎日志，确认出现以下 6 行：
 
 ```text
 strata generate: KV streaming: 196608 of 327680 cells per QSA layer in VRAM, the K/V in 2.49 GiB of pinned RAM
 strata generate: expert cache 10240 slots, 11.28 GiB of VRAM; policy is
-strata serve: every expert is in the GPU cache (10240 of 10240): the CPU prefill share has nothing to take
+strata serve: the prompt path borrows 3018 CUDA0 cache slots (3.33 GiB)
 strata verify: window up to 64 tokens, 304.6 MiB of device buffers (100% VRAM resident: zero-doorbell graph)
 strata dflash2: 106299-token draft head (170.3 MiB), drafter 401 MiB of VRAM (Q4_0 weights)
-strata serve: 1481 MiB of VRAM free with everything loaded
+strata serve: 1629 MiB of VRAM free with everything loaded
 ```
 
 ---
@@ -188,7 +191,7 @@ strata serve: 1481 MiB of VRAM free with everything loaded
 | `--kv-resident` | `196608` | 每个 QSA 层常驻显存 `192K` 位置，完整 KV 另在 `2.49 GiB` 锁页内存中。保住 `10,240` 专家全驻留并给 WSL2 WDDM 留出约 `1.1 GiB` 余量 |
 | `--expert-cache` | `auto` | 按剩余显存自动分配专家槽，本配置装满全部 `10,240` 个专家（`11.28 GiB`） |
 | `--vram-reserve-mib` | `512` | 引擎分配期保留给其他程序的显存。WSL2 下不要照搬原生 Linux 的 `1280`，否则专家槽会被压到 `9,314` |
-| `--prefill` | `4096` | Prefill 批大小（运行时临时借用部分专家槽） |
+| `--prefill` | `8192` | Prefill 批大小（运行时临时借用 `3,018` 个专家槽 / `3.33 GiB`，长文 Prefill 提升显著） |
 
 ### 4.2 推测解码与后缀查找参数
 
@@ -213,7 +216,7 @@ strata serve: 1481 MiB of VRAM free with everything loaded
 | `--conversation-spill-dir` | `.../Strata-data/gsq/spill` | 本地 SSD 二级溢出（引擎默认上限 `min(32 GiB, 剩余空间的 1/4)`） |
 | `STRATA_3080_DF2` / `STRATA_3080_HEAD_IL` | `1` / `1` | 68-SM RTX 3080 补丁开关 |
 | `STRATA_TOPK_SPLIT_AT` | `65536` | 上下文达 `65,536` 后切换分段 Top-K 图 |
-| `STRATA_SELECT_TWO_PASS` / `STRATA_LFUSE` / `STRATA_NO_ARENA_THP` | `1` / `0` / `1` | 两阶段 QSA 评分、关闭默认 `LFUSE`、关闭 arena 透明大页 |
+| `STRATA_SELECT_TWO_PASS` / `STRATA_LFUSE` / `STRATA_NO_ARENA_THP` | `1` / `1` / `1` | 两阶段 QSA 评分、融合 shared expert gate 与 router GEMV（实测 `0.1.79` 上优于 `0`）、关闭 arena 透明大页；已移除日常不必要的 `STRATA_DECODE_TIMING` |
 | `STRATA_DF2_HEAD` | **不要设置** | 若设为 `native`，引擎会忽略 `draft_vocab.bin` 并回退到 `248,320` 全词表 |
 | `aliases` | 含 `qwen4-35b-a3b-gsq-iq3s`、`qwen4-35b-a3b-gsq`、`qwen4-35b-a3b` | 兼容现有客户端模型名 |
 | `host` / `port` / `api_monitor` | `0.0.0.0` / `8081` / `true` | 当前无 `api_key`，仅限可信内网使用；`api_monitor` 会在内存保留最近 100 条请求与回答并暴露 `/api-monitor` |
