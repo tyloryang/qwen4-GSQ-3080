@@ -50,10 +50,10 @@ qwen4-GSQ-3080/
 │       ├── session-20261214-3080opt/                  2026-12-14 四组对照原始数据与启动日志
 │       ├── session-20261207-222937/                   2026-12-07 历史数据
 │       └── deploy-logs/
-└── src/                                               2026-12-07 Strata-gsq 25745511 完整源码快照
+└── src/                                               Strata-gsq-0230-3080opt 完整源码快照（884d957ed + 3080 补丁）
 ```
 
-> 说明：`src/` 保持 2026-12-07 的 `25745511` 快照不动；当前最优版引擎基于 `Strata-gsq-0230`（提交 `884d957ed`，官方 `v0.2.30` 合并树）加 [patches/strata-0230-3080opt.patch](patches/strata-0230-3080opt.patch) 编译。
+> 说明：`src/` 已同步为当前最优版 `Strata-gsq-0230-3080opt` 完整源码快照（9,463 个文件，约 168.8 MiB，不含 `.git` 与 `build-sm86`，MIT 许可证见 `src/LICENSE`），可以直接拷贝编译；若从 `Strata-gsq-0230`（`884d957ed`）自行重建，则应用 [patches/strata-0230-3080opt.patch](patches/strata-0230-3080opt.patch)。
 
 ## 3. 核心优化与实测结果（2026-12-14）
 
