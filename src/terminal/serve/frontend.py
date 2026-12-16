@@ -195,6 +195,7 @@ def _text_of(content) -> str:
 
 
 IMAGE_PARTS = ("image_url", "input_image", "image")
+VIDEO_PARTS = ("video_url", "input_video", "video")
 
 # Thinking levels.  The model's template knows low, medium and xhigh (its default; "high" means xhigh), and
 # enable_thinking=false for none.  Clients spell these many ways; everything maps onto those four.
@@ -301,17 +302,26 @@ def _image_source(part: dict) -> str:
     return url or ""
 
 
+def _has_video(content) -> bool:
+    return isinstance(content, list) and any(isinstance(p, dict) and p.get("type") in VIDEO_PARTS for p in content)
+
+
 def _parts_of(content):
-    """Message content for the template: a string when there is no image (unchanged behaviour), otherwise the
-    template's list form - text items and image items, in order - whose image items carry their source."""
-    if not _has_image(content):
+    """Message content for the template: a string when there is no image/video (unchanged behaviour), otherwise the
+    template's list form - text, image and video items, in order - whose media items carry their source."""
+    if not _has_image(content) and not _has_video(content):
         return _text_of(content)
+    from serve import video_frames
     items = []
     for part in content:
         if not isinstance(part, dict):
             continue
         if part.get("type") in IMAGE_PARTS:
             items.append({"type": "image", "source": _image_source(part)})
+        elif part.get("type") in VIDEO_PARTS:
+            vitem = {"type": "video", "source": video_frames.video_source(part)}
+            vitem.update(video_frames.video_options(part))
+            items.append(vitem)
         elif part.get("type") in TEXT_PARTS and "text" in part:
             items.append({"type": "text", "text": part.get("text", "")})
     return items
@@ -749,7 +759,7 @@ def openai_to_messages(req: dict) -> tuple[list[dict], list[dict] | None, dict]:
         # an image is read in a user, tool or assistant message; the system prompt takes text only, as _text_of reads
         images = role in ("user", "tool", "assistant")
         content = _check_parts(m.get("content"), f"messages[{i}].content",
-                               TEXT_PARTS + IMAGE_PARTS if images else TEXT_PARTS)
+                               TEXT_PARTS + IMAGE_PARTS + VIDEO_PARTS if images else TEXT_PARTS)
         out = {"role": role, "content": _parts_of(content) if images else _text_of(content)}
         if role == "tool":
             out["_call_id"] = m.get("tool_call_id")

@@ -1,8 +1,8 @@
 # qwen4-GSQ-3080
 
-本版本在单张 RTX 3080 20 GB（WSL2 Ubuntu-24.04）上用 `Strata v0.2.30`（`strata 0.1.79`）加 68-SM 专项补丁运行 `Qwen4-35B-A3B GSQ-RCO IQ3_XXS`，同时保住 `327,680` 上下文和全部 `10,240 / 10,240` 专家常驻显存（零门铃图），思考模式解码中位数达到 `185.4–222.5 tok/s`（`code` 峰值 `245.4 tok/s`，`doc32k` Prefill `3,381.0 tok/s`，关思考 64 窗口代码改写单次 `345.1–359.0 tok/s`），相比原 `0230` 基线解码提升 `24.1%–47.2%`、长文 Prefill 提升 `93.0%`。
+本版本在单张 RTX 3080 20 GB（WSL2 Ubuntu-24.04）上用 `Strata v0.2.30`（`strata 0.1.79`）加 68-SM 专项补丁运行 `Qwen4-35B-A3B GSQ-RCO IQ3_XXS`，同时保住 `327,680` 上下文和全部 `10,240 / 10,240` 专家常驻显存（零门铃图），思考模式解码中位数达到 `185.4–222.5 tok/s`（`code` 峰值 `245.4 tok/s`，`doc32k` Prefill `3,381.0 tok/s`，关思考 64 窗口代码改写单次 `345.1–359.0 tok/s`），相比原 `0230` 基线解码提升 `24.1%–47.2%`、长文 Prefill 提升 `93.0%`。已启用 CPU 版 `strata-vision` 原生图片理解（零额外显存）与 `ffmpeg` 抽帧视频支持（纯视觉、无音轨），文本解码无回退（`216.7 tok/s`）。
 
-更新日期：2026-12-15。测试机：`cole007`（Windows + WSL2 Ubuntu-24.04，双路 Intel Xeon E5-2678 v3，WSL 可见 `98 GiB` 内存，RTX 3080 `20,480 MiB`，驱动 `610.88`，CUDA `13.0`，功耗上限 `230 W`，`PCIe Gen3 x16`）。
+更新日期：2026-12-16。测试机：`cole007`（Windows + WSL2 Ubuntu-24.04，双路 Intel Xeon E5-2678 v3，WSL 可见 `98 GiB` 内存，RTX 3080 `20,480 MiB`，驱动 `610.88`，CUDA `13.0`，功耗上限 `230 W`，`PCIe Gen3 x16`）。
 
 ---
 
@@ -10,12 +10,12 @@
 
 ```text
 qwen4-GSQ-3080/
-├── README.md                                          本文档（2026-12-14 最优版）
+├── README.md                                          本文档（2026-12-16 最优版，含图片/视频）
 ├── docs/
 │   └── 2026-12-07-initial-iq3xxs.md                   初版部署记录归档（25745511 / int8 KV / BF16 PLE）
-├── src/                                               当前最优版完整源码快照（9,463 文件，168.8 MiB，MIT）
+├── src/                                               当前最优版完整源码快照（含 3080opt + 视觉/视频抽帧补丁，MIT）
 ├── configs/
-│   ├── gsq-iq3xxs-3080opt-320k-8081.json              当前默认最优配置（IQ3_XXS，320K，kv-resident 196608，prefill 8192，LFUSE=1）
+│   ├── gsq-iq3xxs-3080opt-320k-8081.json              当前默认最优配置（IQ3_XXS，320K，kv-resident 196608，prefill 8192，LFUSE=1，CPU vision）
 │   ├── gsq-iq3s-3080opt-229k-8081.json                高精度备用配置（IQ3_S，229K，kv-resident 163840）
 │   ├── gsq-dflash2-s6-8081.json                       2026-12-07 历史配置
 │   ├── gsq-dflash2-s6-8081-ctx262k.json               2026-12-07 历史配置
@@ -30,6 +30,7 @@ qwen4-GSQ-3080/
 │   └── build-gsq.sh / common-8081.sh / start-8081-gsq.sh  历史脚本
 ├── patches/
 │   ├── strata-0230-3080opt.patch                      Strata-gsq-0230（884d957ed）上的 12 文件 3080 补丁
+│   ├── strata-0230-vision-video.patch                 图片/视频支持补丁（frontend.py / server.py / app.js / video_frames.py）
 │   ├── pr8514-merged-into-6172a47b.patch              2026-12-07 PR #8514 合并补丁
 │   └── README.md                                      补丁说明与手动应用方式
 └── bench/
@@ -42,13 +43,13 @@ qwen4-GSQ-3080/
         └── deploy-logs/                               下载与转换日志
 ```
 
-`src/` 已包含 `884d957ed` 和 `patches/strata-0230-3080opt.patch` 的全部改动（不含 `.git` 和 `build-sm86`）。仓库不存放模型权重、GGUF 或编译产物。
+`src/` 已包含 `884d957ed`、`patches/strata-0230-3080opt.patch` 和 `patches/strata-0230-vision-video.patch` 的全部改动（不含 `.git`、`build-sm86`、`build-vision`）。仓库不存放模型权重、GGUF 或编译产物。
 
 ---
 
 ## 2. 优化了哪些内容
 
-### 2.1 七项核心改动
+### 2.1 八项核心改动
 
 1. **引擎升级并移植 68-SM RTX 3080 补丁**：以 `Strata-gsq-0230`（`884d957ed`，`strata 0.1.79`）为基线合入 12 文件补丁，开启 `STRATA_3080_DF2=1`（针对 68 SM Ampere 上 `Q4_0` DFlash2 投影表）、`STRATA_3080_HEAD_IL=1`（`Q6_K` 输出头预取）和 `STRATA_TOPK_SPLIT_AT=65536`（超 64K 切分段 Top-K 图），并用 `-DSTRATA_WINDOW_MAX_T=64` 编译。
 2. **PLE 表从 `BF16`（`38.1 GiB`）改为 `Q8_0`（`20.3 GiB`）**：省下约 `17.8 GiB` 系统内存，热启动从 6–14 分钟缩短到约 `46 s`（专家加载 `35 s`），消除了 `98 GiB` 内存下未锁定大表引发的缺页卡顿（此前 `2026-12-14 20:29` 切换 `mtp1207` 时曾掉到 `0.4–13.6 tok/s`）。
@@ -57,6 +58,7 @@ qwen4-GSQ-3080/
 5. **按 WSL2 WDDM 显存边界校准 `--kv-resident 196608`**：全量 `327,680` 常驻显存（`kv_resident=0`）会让整卡占用升至 `19,959 / 20,480 MiB`（剩 `<300 MiB`），触发驱动显存外溢，使 `doc32k` Prefill 跌到 `660.9 tok/s`。改为 `--kv-resident 196608` 后，总上下文保持 `327,680`，`192K` 以内 KV 常驻显存，整卡压测峰值稳在 `19,103–19,572 MiB`（`>512 MiB` 安全线以上），同时保住 `10,240 / 10,240` 专家零门铃图。
 6. **64 窗口后缀查找与会话缓存防抖**：启用 `--spec 8 --draft-cap 64 --lookup-max-t 64 --lookup-sizes 16,32,48,64`，并沿用 `--conversation-spill-dir`、`--conversation-cache-park-gain 4096`、`--conversation-cache-rewind-keep 4096`、`--prompt-cache-spread`，避免高并发每轮重复拷贝 `1–2 GiB` 快照（此前 `evictions=2~9`、单次停驻耗时 `5.6–8.1 s`）。
 7. **2026-12-15 A/B 复调：`--prefill 8192` + `STRATA_LFUSE=1` + 去掉 `STRATA_DECODE_TIMING`**：在 `strata 0.1.79` 上打开 `STRATA_LFUSE=1` 并去掉诊断计时环境变量后，不触发 `8192` 分块的短提示（`chat`/`code`/`zh`）Decode 稳涨 `+3.6%–5.9%`；叠加 `--prefill 8192`（Prefill 阶段从 `1,930` 增至借用 `3,018` 个专家槽）后，`doc32k` Decode 再涨 `+15.5%`、Prefill 再涨 `+16.6%`。
+8. **2026-12-16 启用 CPU 图片与 `ffmpeg` 抽帧视频支持**：编译 `terminal/tools/vision` 的自有视觉塔 `strata-vision`（CPU `24` 线程，常驻 `915 MB` RAM、零额外显存），加载元数据还原后的 `mmproj-Qwen4-35B-A3B-BF16.gguf`；同时新增 `terminal/serve/video_frames.py` 并修改 `frontend.py` / `server.py` / `web/app.js`，支持 OpenAI `video_url` 与网页端直接附带视频（均匀抽帧并带时间戳交给 `strata-vision`，仅画面无音轨，非原生 3D `<|video_pad|>`）。
 
 ### 2.2 同口径实测对比（2026-12-14 / 12-15）
 
@@ -76,6 +78,16 @@ qwen4-GSQ-3080/
 另测一轮关思考、贪心、`64`-token 后缀窗口代码改写（`prompt=2,318`，`completion=512`，`temperature=0`，`seed=314159`，`reasoning_effort="none"`）：初调轮为 `359.0 tok/s`（`446/455` 接受），本次 `pf8192 + LFUSE=1` 轮为 `345.1 tok/s`（`451/684` 接受，`suffix drafts: 83/313` 属单次推测分支波动）。
 
 `bench_opt_think.py` 日志里个别轮次的 `wall_s` 为负数（约 `-12 s`）或偏大（约 `+17.9 s`），来自 WSL2/Windows 约 15 秒的时钟跳变，不影响引擎内部单调时钟统计的 `srv_decode_tps` 和 `srv_prefill_tps`。
+
+### 2.3 图片与视频实测（2026-12-16）
+
+启用 CPU `strata-vision`（`915 MB` RAM，加载完成时 CUDA 空闲 `1,695 MiB`，整卡 `19,214 / 20,480 MiB`）+ `ffmpeg` 抽帧视频支持后，`/health` 返回 `"images": true, "videos": true`：
+
+| 测试项 | 端到端耗时 | 解码速度 | 结果 |
+|---|---:|---:|---|
+| 四色象限 PNG（`image_url`） | `1.71 s` | `266.0 tok/s`（`36/55`） | 准确识别 Red / Green / Blue / Yellow |
+| 3 秒红→绿→蓝 MP4（`video_url`） | `2.52 s` | `202.3 tok/s`（`4/7`） | 准确回答 `Red, green, blue.` |
+| 纯文本回归（128 tok 思考） | — | `216.7 tok/s`（`78/118`） | 与启用前 `219.9 tok/s` 一致，无回退 |
 
 ---
 
@@ -123,6 +135,23 @@ qsa_topk_policy_test: PASS
 | `dflash2-q4_0-sel4.pack` | 222,655,488 | `5998c27230a728413d0011a3f9522ea9f856b1ccd8d7f078c4a3335b62ff008b` | `alesha-pro/Qwen4-35B-A3B-GSQ-RCO-Uncensored-GGUF` (`59f77ab1`) |
 | `expert-profile.bin`（40×256 STRP v1） | 81,944 | `f0eef27456a0425c73ca7716305f1cd847d43d908823df699ad0badaf4f887fa` | 40×256 专家排序表 |
 | `draft_vocab.bin`（106,299 词表） | 425,196 | `b1e1d3a7a9e4bf862dcd5923ce661fb59bbd07907e594df5cf86a62ac235cb91` | 源码 `src/terminal/data/draft_vocab.bin` |
+| `mmproj-Qwen4-35B-A3B-BF16.gguf`（图片/视频可选） | 902,822,368 | `1beaf1fe78ba5a6adfbcf3dd58e40997562f015bb1c126253d55fd11f4d186ab` | `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF`（`5ad37d06`，原 SHA `93d26db1...`）经 `restore_mmproj.py` 还原元数据 |
+
+如需启用图片与视频：
+
+```bash
+# 1) 编译 CPU 视觉塔（无 llama.cpp 依赖）
+cmake -S /home/yys/project/bigmodelproject/Strata-gsq-0230-3080opt/terminal/tools/vision \
+      -B /home/yys/project/bigmodelproject/Strata-gsq-0230-3080opt/build-vision \
+      -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTRATA_PORTABLE=OFF
+cmake --build /home/yys/project/bigmodelproject/Strata-gsq-0230-3080opt/build-vision --target strata-vision -j 12
+
+# 2) 准备静态 ffmpeg / ffprobe（放入 ~/.local/bin，免 sudo；仅视频抽帧需要）
+#    例如解压 BtbN/FFmpeg-Builds 的 ffmpeg-master-latest-linux64-gpl.tar.xz 中的 bin/ffmpeg 和 bin/ffprobe
+
+# 3) 若使用未合入视觉/视频补丁的旧源码树，应用补丁
+git apply /path/to/qwen4-GSQ-3080/patches/strata-0230-vision-video.patch
+```
 
 下载 `Q8_0` PLE 表与 `dflash2-q4_0-sel4.pack`：
 
@@ -218,6 +247,8 @@ strata serve: 1629 MiB of VRAM free with everything loaded
 | `STRATA_TOPK_SPLIT_AT` | `65536` | 上下文达 `65,536` 后切换分段 Top-K 图 |
 | `STRATA_SELECT_TWO_PASS` / `STRATA_LFUSE` / `STRATA_NO_ARENA_THP` | `1` / `1` / `1` | 两阶段 QSA 评分、融合 shared expert gate 与 router GEMV（实测 `0.1.79` 上优于 `0`）、关闭 arena 透明大页；已移除日常不必要的 `STRATA_DECODE_TIMING` |
 | `STRATA_DF2_HEAD` | **不要设置** | 若设为 `native`，引擎会忽略 `draft_vocab.bin` 并回退到 `248,320` 全词表 |
+| `--vision` / `"vision"` | 开启 / CPU `24` 线程 | 使用 `build-vision/bin/strata-vision` + `mmproj-Qwen4-35B-A3B-BF16.gguf`（`gpu: false`、`max_tokens: 1024`，零额外显存、常驻约 `915 MB` RAM） |
+| `STRATA_VIDEO_MAX_FRAMES` / `STRATA_VIDEO_FPS` / `STRATA_VIDEO_MAX_SIDE` | 默认 `12` / 自动 / `640` | 控制 `video_frames.py` 对 `video_url` 的均匀抽帧数量（1–32）、帧率与长边缩放（128–1280 px）；也可在单个请求块中传同名字段覆盖。仅画面无音轨 |
 | `aliases` | 含 `qwen4-35b-a3b-gsq-iq3s`、`qwen4-35b-a3b-gsq`、`qwen4-35b-a3b` | 兼容现有客户端模型名 |
 | `host` / `port` / `api_monitor` | `0.0.0.0` / `8081` / `true` | 当前无 `api_key`，仅限可信内网使用；`api_monitor` 会在内存保留最近 100 条请求与回答并暴露 `/api-monitor` |
 

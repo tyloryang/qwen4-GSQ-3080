@@ -349,6 +349,7 @@ from serve import ling32_kind  # noqa: E402
 from serve import ling32_dialect  # noqa: E402
 from serve import qwen4_kind  # noqa: E402
 from serve import qwen4_dialect  # noqa: E402
+from serve import video_frames  # noqa: E402
 from serve.webfiles import subtree_file as web_subtree_file  # noqa: E402
 from strata_control import engine_component  # noqa: E402
 from strata_control import tls  # noqa: E402
@@ -6071,6 +6072,10 @@ class Service:
                         part["source"] = str(image)
         if getattr(self, "ling32", False):   # the thinking switch is always explicit (the template's own default is ON): the request's, else the config's `thinking`
             kwargs = {**kwargs, "enable_thinking": ling32_dialect.wants_thinking(kwargs)}
+        if video_frames.has_video(messages):
+            if not self.has_vision():
+                raise ValueError("video requires vision to be enabled in the config")
+            video_frames.expand_videos_in_place(messages, offline=self.offline, cancel=cancel)
         fetched = self._note_unreadable_tool_images(messages, cancel)
         ids = encoded_ids = self.encode_prompt(messages, tools, kwargs)
         if force and (not thinking_enabled(kwargs) or self.inkling):   # Inkling: the call opens the reply (no thinking pass to wait for)
@@ -8263,7 +8268,8 @@ def make_handler(svc: Service):
             elif path in ("/health", "/api/health"):
                 self._json(200, {"status": "ok", "max_context": svc.reported_ctx(), "model": svc.model,
                                  "family": svc.family,
-                                 "images": svc.has_vision(), "api_key": bool(svc.api_key),
+                                 "images": svc.has_vision(), "videos": svc.has_vision() and video_frames.ffmpeg_available(),
+                                 "api_key": bool(svc.api_key),
                                  "image_generation": svc.images is not None,
                                  "loaded": svc.loaded(), "service": "strata"})
             elif path.startswith("/v1/images/files/"):
@@ -8746,7 +8752,7 @@ def make_handler(svc: Service):
             and http(s) images are the page's own to send; files come from Strata's own page, a trusted origin or a
             client that is no browser.  ValueError (a 400)."""
             if self._foreign_origin() and any(not src.startswith(("data:", "http://", "https://"))
-                                              for src in images_of(messages)):
+                                              for src in (*images_of(messages), *video_frames.video_sources(messages))):
                 raise ValueError("a web page of another origin cannot have a file on this computer read as an "
                                  "image: send it as a data: URL (or add the page's origin to the config's "
                                  "trusted_origins)")

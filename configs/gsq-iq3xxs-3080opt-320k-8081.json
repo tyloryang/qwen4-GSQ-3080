@@ -57,7 +57,8 @@
   "--lookup-max-t",
   "64",
   "--lookup-sizes",
-  "16,32,48,64"
+  "16,32,48,64",
+  "--vision"
  ],
  "cwd": "/home/yys/project/bigmodelproject/Strata-gsq-0230-3080opt/terminal",
  "tokenizer": "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/pack-GSQ-RCO-IQ3_XXS/tokenizer",
@@ -95,5 +96,13 @@
   "tap": "block-input"
  },
  "api_monitor": true,
- "effort_position": "end"
+ "effort_position": "end",
+ "vision": {
+  "exe": "/home/yys/project/bigmodelproject/Strata-gsq-0230-3080opt/build-vision/bin/strata-vision",
+  "mmproj": "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/vision/mmproj-Qwen4-35B-A3B-BF16.gguf",
+  "model": "/home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs/trunk40-GSQ-RCO-IQ3_XXS.gguf",
+  "gpu": false,
+  "max_tokens": 1024,
+  "threads": 24
+ }
 }

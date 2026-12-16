@@ -1061,7 +1061,8 @@ function msgEl(m, i) {
       wrap.className = "msg-images";
       for (const im of m.images) {
         const shownSrc = im.url || (StrataHistory.validThumb(im.thumb) ? im.thumb : "");   // a stored preview only when it is one this page makes
-        if (shownSrc) { const img = document.createElement("img"); img.src = shownSrc; img.alt = im.name || tr("chat.image", "image"); wrap.appendChild(img); }  // the session keeps the original, a reloaded chat shows the small preview
+        if (im.kind === "video" || shownSrc.startsWith("data:video/")) { const c = document.createElement("span"); c.className = "chip"; c.innerHTML = icon("image", "st-icon st-icon--sm"); c.append(im.name || "video"); wrap.appendChild(c); }
+        else if (shownSrc) { const img = document.createElement("img"); img.src = shownSrc; img.alt = im.name || tr("chat.image", "image"); wrap.appendChild(img); }  // the session keeps the original, a reloaded chat shows the small preview
         else { const c = document.createElement("span"); c.className = "chip"; c.innerHTML = icon("image", "st-icon st-icon--sm"); c.append(im.name || tr("chat.image", "image")); wrap.appendChild(c); }
       }
       el.appendChild(wrap);
@@ -1300,7 +1301,7 @@ function apiMessages() {
       const imgs = (m.images || []).filter((i) => i.url);
       const text = userText(m);
       out.push({role: "user", content: imgs.length ? [{type: "text", text},
-        ...imgs.map((i) => ({type: "image_url", image_url: {url: i.url}}))] : text});
+        ...imgs.map((i) => (i.kind === "video" || String(i.url || "").startsWith("data:video/")) ? {type: "video_url", video_url: {url: i.url}} : {type: "image_url", image_url: {url: i.url}})] : text});
     } else if (!(busy && busy.msg === m)) {            // the answer being asked for now is not history yet
       out.push(...assistantMessages(m));
     }
@@ -1640,6 +1641,17 @@ const thumbDeps = {makeImage: () => new Image(), makeCanvas: () => document.crea
 
 function addFiles(files) {
   for (const f of files) {
+    if (f.type.startsWith("video/")) {
+      if (!health.images) { toast("warn", tr("file.picturesOff", "Pictures are off"), tr("file.picturesOffText", "This model can't read pictures. You can still attach text files.")); continue; }
+      if (f.size > 50e6) { toast("warn", "Video too large", f.name + " is over 50 MB."); continue; }
+      const r = new FileReader();
+      r.onload = () => {
+        attachments.push({kind: "video", name: f.name || "video", url: r.result});
+        renderAttachments();
+      };
+      r.readAsDataURL(f);
+      continue;
+    }
     if (f.type.startsWith("image/")) {
       if (!health.images) { toast("warn", tr("file.picturesOff", "Pictures are off"), tr("file.picturesOffText", "This model can't read pictures. You can still attach text files.")); continue; }
       if (f.size > 20e6) { toast("warn", tr("file.pictureBig", "Picture too large"), tr("file.pictureBigText", "{name} is over 20 MB.", {name: f.name})); continue; }

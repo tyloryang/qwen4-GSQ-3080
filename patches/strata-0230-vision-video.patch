@@ -1,0 +1,431 @@
+--- a/terminal/serve/frontend.py
++++ b/terminal/serve/frontend.py
+@@ -195,6 +195,7 @@
+ 
+ 
+ IMAGE_PARTS = ("image_url", "input_image", "image")
++VIDEO_PARTS = ("video_url", "input_video", "video")
+ 
+ # Thinking levels.  The model's template knows low, medium and xhigh (its default; "high" means xhigh), and
+ # enable_thinking=false for none.  Clients spell these many ways; everything maps onto those four.
+@@ -301,17 +302,26 @@
+     return url or ""
+ 
+ 
++def _has_video(content) -> bool:
++    return isinstance(content, list) and any(isinstance(p, dict) and p.get("type") in VIDEO_PARTS for p in content)
++
++
+ def _parts_of(content):
+-    """Message content for the template: a string when there is no image (unchanged behaviour), otherwise the
+-    template's list form - text items and image items, in order - whose image items carry their source."""
+-    if not _has_image(content):
++    """Message content for the template: a string when there is no image/video (unchanged behaviour), otherwise the
++    template's list form - text, image and video items, in order - whose media items carry their source."""
++    if not _has_image(content) and not _has_video(content):
+         return _text_of(content)
++    from serve import video_frames
+     items = []
+     for part in content:
+         if not isinstance(part, dict):
+             continue
+         if part.get("type") in IMAGE_PARTS:
+             items.append({"type": "image", "source": _image_source(part)})
++        elif part.get("type") in VIDEO_PARTS:
++            vitem = {"type": "video", "source": video_frames.video_source(part)}
++            vitem.update(video_frames.video_options(part))
++            items.append(vitem)
+         elif part.get("type") in TEXT_PARTS and "text" in part:
+             items.append({"type": "text", "text": part.get("text", "")})
+     return items
+@@ -749,7 +759,7 @@
+         # an image is read in a user, tool or assistant message; the system prompt takes text only, as _text_of reads
+         images = role in ("user", "tool", "assistant")
+         content = _check_parts(m.get("content"), f"messages[{i}].content",
+-                               TEXT_PARTS + IMAGE_PARTS if images else TEXT_PARTS)
++                               TEXT_PARTS + IMAGE_PARTS + VIDEO_PARTS if images else TEXT_PARTS)
+         out = {"role": role, "content": _parts_of(content) if images else _text_of(content)}
+         if role == "tool":
+             out["_call_id"] = m.get("tool_call_id")
+--- a/terminal/serve/server.py
++++ b/terminal/serve/server.py
+@@ -349,6 +349,7 @@
+ from serve import ling32_dialect  # noqa: E402
+ from serve import qwen4_kind  # noqa: E402
+ from serve import qwen4_dialect  # noqa: E402
++from serve import video_frames  # noqa: E402
+ from serve.webfiles import subtree_file as web_subtree_file  # noqa: E402
+ from strata_control import engine_component  # noqa: E402
+ from strata_control import tls  # noqa: E402
+@@ -6071,6 +6072,10 @@
+                         part["source"] = str(image)
+         if getattr(self, "ling32", False):   # the thinking switch is always explicit (the template's own default is ON): the request's, else the config's `thinking`
+             kwargs = {**kwargs, "enable_thinking": ling32_dialect.wants_thinking(kwargs)}
++        if video_frames.has_video(messages):
++            if not self.has_vision():
++                raise ValueError("video requires vision to be enabled in the config")
++            video_frames.expand_videos_in_place(messages, offline=self.offline, cancel=cancel)
+         fetched = self._note_unreadable_tool_images(messages, cancel)
+         ids = encoded_ids = self.encode_prompt(messages, tools, kwargs)
+         if force and (not thinking_enabled(kwargs) or self.inkling):   # Inkling: the call opens the reply (no thinking pass to wait for)
+@@ -8263,7 +8268,8 @@
+             elif path in ("/health", "/api/health"):
+                 self._json(200, {"status": "ok", "max_context": svc.reported_ctx(), "model": svc.model,
+                                  "family": svc.family,
+-                                 "images": svc.has_vision(), "api_key": bool(svc.api_key),
++                                 "images": svc.has_vision(), "videos": svc.has_vision() and video_frames.ffmpeg_available(),
++                                 "api_key": bool(svc.api_key),
+                                  "image_generation": svc.images is not None,
+                                  "loaded": svc.loaded(), "service": "strata"})
+             elif path.startswith("/v1/images/files/"):
+@@ -8746,7 +8752,7 @@
+             and http(s) images are the page's own to send; files come from Strata's own page, a trusted origin or a
+             client that is no browser.  ValueError (a 400)."""
+             if self._foreign_origin() and any(not src.startswith(("data:", "http://", "https://"))
+-                                              for src in images_of(messages)):
++                                              for src in (*images_of(messages), *video_frames.video_sources(messages))):
+                 raise ValueError("a web page of another origin cannot have a file on this computer read as an "
+                                  "image: send it as a data: URL (or add the page's origin to the config's "
+                                  "trusted_origins)")
+--- a/terminal/serve/web/app.js
++++ b/terminal/serve/web/app.js
+@@ -1061,7 +1061,8 @@
+       wrap.className = "msg-images";
+       for (const im of m.images) {
+         const shownSrc = im.url || (StrataHistory.validThumb(im.thumb) ? im.thumb : "");   // a stored preview only when it is one this page makes
+-        if (shownSrc) { const img = document.createElement("img"); img.src = shownSrc; img.alt = im.name || tr("chat.image", "image"); wrap.appendChild(img); }  // the session keeps the original, a reloaded chat shows the small preview
++        if (im.kind === "video" || shownSrc.startsWith("data:video/")) { const c = document.createElement("span"); c.className = "chip"; c.innerHTML = icon("image", "st-icon st-icon--sm"); c.append(im.name || "video"); wrap.appendChild(c); }
++        else if (shownSrc) { const img = document.createElement("img"); img.src = shownSrc; img.alt = im.name || tr("chat.image", "image"); wrap.appendChild(img); }  // the session keeps the original, a reloaded chat shows the small preview
+         else { const c = document.createElement("span"); c.className = "chip"; c.innerHTML = icon("image", "st-icon st-icon--sm"); c.append(im.name || tr("chat.image", "image")); wrap.appendChild(c); }
+       }
+       el.appendChild(wrap);
+@@ -1300,7 +1301,7 @@
+       const imgs = (m.images || []).filter((i) => i.url);
+       const text = userText(m);
+       out.push({role: "user", content: imgs.length ? [{type: "text", text},
+-        ...imgs.map((i) => ({type: "image_url", image_url: {url: i.url}}))] : text});
++        ...imgs.map((i) => (i.kind === "video" || String(i.url || "").startsWith("data:video/")) ? {type: "video_url", video_url: {url: i.url}} : {type: "image_url", image_url: {url: i.url}})] : text});
+     } else if (!(busy && busy.msg === m)) {            // the answer being asked for now is not history yet
+       out.push(...assistantMessages(m));
+     }
+@@ -1640,6 +1641,17 @@
+ 
+ function addFiles(files) {
+   for (const f of files) {
++    if (f.type.startsWith("video/")) {
++      if (!health.images) { toast("warn", tr("file.picturesOff", "Pictures are off"), tr("file.picturesOffText", "This model can't read pictures. You can still attach text files.")); continue; }
++      if (f.size > 50e6) { toast("warn", "Video too large", f.name + " is over 50 MB."); continue; }
++      const r = new FileReader();
++      r.onload = () => {
++        attachments.push({kind: "video", name: f.name || "video", url: r.result});
++        renderAttachments();
++      };
++      r.readAsDataURL(f);
++      continue;
++    }
+     if (f.type.startsWith("image/")) {
+       if (!health.images) { toast("warn", tr("file.picturesOff", "Pictures are off"), tr("file.picturesOffText", "This model can't read pictures. You can still attach text files.")); continue; }
+       if (f.size > 20e6) { toast("warn", tr("file.pictureBig", "Picture too large"), tr("file.pictureBigText", "{name} is over 20 MB.", {name: f.name})); continue; }
+--- /dev/null
++++ b/terminal/serve/video_frames.py
+@@ -0,0 +1,300 @@
++"""serve/video_frames.py - extract uniformly sampled JPEG frames from video parts for Strata's still-image vision tower.
++
++Supported content part types (OpenAI / Responses / generic):
++  {"type": "video_url", "video_url": {"url": "data:video/mp4;base64,..." | "http(s)://..." | "file://..." | "/path/to.mp4"}}
++  {"type": "input_video", "video_url": ...}
++  {"type": "video", "video": ... | "source": ...}
++
++Optional keys on the part (or inside video_url dict):
++  max_frames (default 12, clamped 1..32; env STRATA_VIDEO_MAX_FRAMES)
++  fps        (optional float; if set, samples round(duration * fps) capped at max_frames; env STRATA_VIDEO_FPS)
++  max_side   (default 640 px long side; clamped 128..1280; env STRATA_VIDEO_MAX_SIDE)
++
++Audio tracks are ignored; frames are passed as timestamped image parts to strata-vision.
++"""
++from __future__ import annotations
++
++import base64
++import collections
++import hashlib
++import json
++import os
++import re
++import shutil
++import subprocess
++import tempfile
++import threading
++import urllib.parse
++import urllib.request
++from pathlib import Path
++
++VIDEO_PARTS = ("video_url", "input_video", "video")
++_MAX_CACHE = 8
++_MAX_DOWNLOAD_BYTES = 128 << 20
++_CACHE: "collections.OrderedDict[tuple, list[dict]]" = collections.OrderedDict()
++_CACHE_LOCK = threading.Lock()
++
++
++def _find_bin(name: str) -> str | None:
++    p = shutil.which(name)
++    if p:
++        return p
++    for cand in (Path.home() / ".local/bin" / name, Path("/usr/local/bin") / name, Path("/usr/bin") / name):
++        if cand.is_file() and os.access(cand, os.X_OK):
++            return str(cand)
++    return None
++
++
++def ffmpeg_available() -> bool:
++    return bool(_find_bin("ffmpeg") and _find_bin("ffprobe"))
++
++
++def has_video(messages: list[dict]) -> bool:
++    for m in messages or []:
++        c = m.get("content")
++        if isinstance(c, list) and any(isinstance(p, dict) and p.get("type") in VIDEO_PARTS for p in c):
++            return True
++    return False
++
++
++def video_source(part: dict) -> str:
++    val = part.get("source")
++    if isinstance(val, str) and val:
++        return val
++    for key in ("video_url", "video"):
++        v = part.get(key)
++        if isinstance(v, str) and v:
++            return v
++        if isinstance(v, dict):
++            u = v.get("url") or v.get("path")
++            if isinstance(u, str) and u:
++                return u
++    return ""
++
++
++def video_options(part: dict) -> dict:
++    nested = part.get("video_url") if isinstance(part.get("video_url"), dict) else {}
++    out = {}
++    for k in ("max_frames", "fps", "max_side"):
++        if k in part and part[k] is not None:
++            out[k] = part[k]
++        elif k in nested and nested[k] is not None:
++            out[k] = nested[k]
++    return out
++
++
++def video_sources(messages: list[dict]) -> list[str]:
++    srcs = []
++    for m in messages or []:
++        c = m.get("content")
++        if not isinstance(c, list):
++            continue
++        for p in c:
++            if isinstance(p, dict) and p.get("type") in VIDEO_PARTS:
++                s = video_source(p)
++                if s:
++                    srcs.append(s)
++    return srcs
++
++
++def _env_int(name: str, default: int, lo: int, hi: int) -> int:
++    try:
++        v = int(os.environ.get(name, str(default)))
++    except ValueError:
++        v = default
++    return max(lo, min(hi, v))
++
++
++def _env_float(name: str, default: float | None) -> float | None:
++    raw = os.environ.get(name, "").strip()
++    if not raw:
++        return default
++    try:
++        v = float(raw)
++        return v if v > 0 else default
++    except ValueError:
++        return default
++
++
++def _fmt_ts(sec: float) -> str:
++    if sec < 0:
++        sec = 0.0
++    m = int(sec // 60)
++    s = sec - m * 60
++    return f"{m:02d}:{s:04.1f}"
++
++
++def _materialize_video(src: str, tmpdir: Path, offline: bool) -> tuple[Path, str]:
++    if src.startswith("data:"):
++        m = re.match(r"^data:([^;,]+)?(?:;base64)?,(.*)$", src, flags=re.DOTALL | re.IGNORECASE)
++        if not m:
++            raise ValueError("invalid data: video URL")
++        mime = (m.group(1) or "video/mp4").lower()
++        ext = {"video/webm": ".webm", "video/quicktime": ".mov", "video/x-matroska": ".mkv",
++               "video/avi": ".avi", "video/x-msvideo": ".avi"}.get(mime, ".mp4")
++        raw = base64.b64decode(m.group(2), validate=False)
++        if len(raw) > _MAX_DOWNLOAD_BYTES:
++            raise ValueError(f"video exceeds {_MAX_DOWNLOAD_BYTES >> 20} MiB limit")
++        p = tmpdir / f"input{ext}"
++        p.write_bytes(raw)
++        return p, hashlib.sha256(raw).hexdigest()
++    if src.startswith(("http://", "https://")):
++        if offline:
++            raise ValueError("offline mode cannot download a video URL; send a data: video instead")
++        req = urllib.request.Request(src, headers={"User-Agent": "Strata/0.2"})
++        buf = bytearray()
++        with urllib.request.urlopen(req, timeout=60) as resp:
++            while True:
++                chunk = resp.read(1 << 20)
++                if not chunk:
++                    break
++                buf.extend(chunk)
++                if len(buf) > _MAX_DOWNLOAD_BYTES:
++                    raise ValueError(f"video exceeds {_MAX_DOWNLOAD_BYTES >> 20} MiB limit")
++        ext = Path(urllib.parse.urlparse(src).path).suffix or ".mp4"
++        if not re.fullmatch(r"\.[a-zA-Z0-9]{1,8}", ext):
++            ext = ".mp4"
++        p = tmpdir / f"input{ext}"
++        p.write_bytes(buf)
++        return p, hashlib.sha256(buf).hexdigest()
++    if src.startswith("file://"):
++        path = Path(urllib.parse.unquote(urllib.parse.urlparse(src).path))
++    else:
++        path = Path(src)
++    if not path.is_file():
++        raise ValueError(f"video file not found: {src}")
++    st = path.stat()
++    if st.st_size > _MAX_DOWNLOAD_BYTES:
++        raise ValueError(f"video exceeds {_MAX_DOWNLOAD_BYTES >> 20} MiB limit")
++    key = hashlib.sha256(f"{path.resolve()}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()
++    return path, key
++
++
++def _probe_duration(ffprobe: str, path: Path) -> float:
++    cmd = [ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "json", str(path)]
++    res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
++    if res.returncode != 0:
++        return 0.0
++    try:
++        data = json.loads(res.stdout or "{}")
++        return max(0.0, float((data.get("format") or {}).get("duration") or 0.0))
++    except (ValueError, TypeError):
++        return 0.0
++
++
++def extract_video_parts(src: str, opts: dict | None = None, *, offline: bool = False) -> list[dict]:
++    ffmpeg = _find_bin("ffmpeg")
++    ffprobe = _find_bin("ffprobe")
++    if not ffmpeg or not ffprobe:
++        raise ValueError("video support requires ffmpeg and ffprobe in PATH (or ~/.local/bin)")
++    opts = opts or {}
++    default_max = _env_int("STRATA_VIDEO_MAX_FRAMES", 12, 1, 32)
++    default_side = _env_int("STRATA_VIDEO_MAX_SIDE", 640, 128, 1280)
++    default_fps = _env_float("STRATA_VIDEO_FPS", None)
++    try:
++        max_frames = max(1, min(32, int(opts.get("max_frames", default_max))))
++    except (TypeError, ValueError):
++        max_frames = default_max
++    try:
++        max_side = max(128, min(1280, int(opts.get("max_side", default_side))))
++    except (TypeError, ValueError):
++        max_side = default_side
++    fps = default_fps
++    if opts.get("fps") is not None:
++        try:
++            fv = float(opts["fps"])
++            if fv > 0:
++                fps = fv
++        except (TypeError, ValueError):
++            pass
++
++    with tempfile.TemporaryDirectory(prefix="strata-vid-") as td:
++        tmpdir = Path(td)
++        vpath, digest = _materialize_video(src, tmpdir, offline=offline)
++        ck = (digest, max_frames, round(fps, 3) if fps else None, max_side)
++        with _CACHE_LOCK:
++            hit = _CACHE.get(ck)
++            if hit is not None:
++                _CACHE.move_to_end(ck)
++                return [dict(x) for x in hit]
++
++        dur = _probe_duration(ffprobe, vpath)
++        if dur > 0.05:
++            if fps is not None:
++                n = max(1, min(max_frames, int(round(dur * fps))))
++            else:
++                # sensible default: ~1 fps for short clips, capped at max_frames across longer clips
++                n = max(1, min(max_frames, int(round(dur)) if dur >= 2.0 else max(1, min(max_frames, int(dur * 2) + 1))))
++            eff_fps = n / dur
++            timestamps = [min(max(0.0, dur - 0.05), (i + 0.5) * dur / n) for i in range(n)]
++        else:
++            eff_fps = fps or 1.0
++            n = max_frames
++            timestamps = [i / eff_fps for i in range(n)]
++
++        scale = f"scale='if(gte(iw,ih),min({max_side},iw),-2)':'if(gte(iw,ih),-2,min({max_side},ih))'"
++        out_pat = str(tmpdir / "f_%03d.jpg")
++        cmd = [
++            ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
++            "-i", str(vpath),
++            "-an", "-sn", "-dn",
++            "-vf", f"fps={eff_fps:.6f},{scale}",
++            "-frames:v", str(n),
++            "-q:v", "3",
++            out_pat,
++        ]
++        res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
++        frames = sorted(tmpdir.glob("f_*.jpg"))
++        if res.returncode != 0 or not frames:
++            # Fallback: extract single frame at t=0
++            fb = tmpdir / "f_001.jpg"
++            cmd2 = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(vpath),
++                    "-an", "-vf", scale, "-frames:v", "1", "-q:v", "3", str(fb)]
++            res2 = subprocess.run(cmd2, capture_output=True, text=True, timeout=60)
++            frames = [fb] if fb.is_file() and fb.stat().st_size > 0 else []
++            if not frames:
++                err = (res.stderr or res2.stderr or "failed to decode video").strip()[:240]
++                raise ValueError(f"could not extract video frames: {err}")
++
++        parts: list[dict] = [{
++            "type": "text",
++            "text": (f"[Video sampled into {len(frames)} frames"
++                     + (f", duration ~{dur:.1f}s" if dur > 0 else "")
++                     + ", visual only / no audio]"),
++        }]
++        for idx, fp in enumerate(frames):
++            ts = timestamps[idx] if idx < len(timestamps) else (idx / max(eff_fps, 0.01))
++            b64 = base64.b64encode(fp.read_bytes()).decode("ascii")
++            parts.append({"type": "text", "text": f"[{_fmt_ts(ts)}]"})
++            parts.append({"type": "image", "source": f"data:image/jpeg;base64,{b64}"})
++
++        with _CACHE_LOCK:
++            _CACHE[ck] = [dict(x) for x in parts]
++            while len(_CACHE) > _MAX_CACHE:
++                _CACHE.popitem(last=False)
++        return parts
++
++
++def expand_videos_in_place(messages: list[dict], *, offline: bool = False, cancel=None) -> int:
++    count = 0
++    for m in messages:
++        c = m.get("content")
++        if not isinstance(c, list):
++            continue
++        if not any(isinstance(p, dict) and p.get("type") in VIDEO_PARTS for p in c):
++            continue
++        new_parts: list[dict] = []
++        for p in c:
++            if isinstance(p, dict) and p.get("type") in VIDEO_PARTS:
++                if cancel is not None and cancel.is_set():
++                    raise InterruptedError("cancelled")
++                src = video_source(p)
++                if not src:
++                    raise ValueError("video content part is missing url/source")
++                opts = video_options(p)
++                new_parts.extend(extract_video_parts(src, opts, offline=offline))
++                count += 1
++            else:
++                new_parts.append(p)
++        m["content"] = new_parts
++    return count
