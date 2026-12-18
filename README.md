@@ -215,6 +215,53 @@ grep -E "PLE table locked|10240 slots|DFlash2|VRAM free" /home/yys/project/bigmo
 | `STRATA_RTX30_Q4` / `STRATA_LFUSE` / `STRATA_3080_*` | 均设为 `1` | 启用 `0.2.33` Ampere 30 系专属融合、Q6_K 输出头预取与分段 Top-K 图 |
 | `--vision` / `STRATA_VIDEO_*` | CPU `24` 线程 / 默认 `12` 帧 `640px` | 零显存开销图片与抽帧视频；支持在请求体覆盖 `max_frames`（1–32）和 `max_side`（128–1280） |
 
+### 4.1 实机最优完整启动参数（当前 `8081` 生效命令行与环境变量）
+
+`systemd` 托管入口（[scripts/systemd/strata-8081.service](scripts/systemd/strata-8081.service)，核心：`CPUAffinity=0-23`、`LimitMEMLOCK=infinity`）：
+
+```bash
+# systemd ExecStart
+/home/yys/.local/share/strata/components/control/0.1.83/python/bin/python3.12 \
+  /home/yys/project/bigmodelproject/Strata-gsq-0230-3080opt/terminal/serve/server.py \
+  --engine strata \
+  --config /home/yys/project/bigmodelproject/Strata-data/gsq/scripts/gsq-iq3xxs-abl-3080opt-320k-8081.json \
+  --port 8081 --host 0.0.0.0 --shutdown-timeout 30
+```
+
+实际拉起的引擎完整命令行与环境变量（来自在线进程实采）：
+
+```bash
+STRATA_3080_DF2=1 \
+STRATA_3080_HEAD_IL=1 \
+STRATA_LFUSE=1 \
+STRATA_NO_ARENA_THP=1 \
+STRATA_RTX30_Q4=1 \
+STRATA_SELECT_TWO_PASS=1 \
+STRATA_TOPK_SPLIT_AT=65536 \
+/home/yys/project/bigmodelproject/Strata-gsq-0230-3080opt/build-sm86/strata \
+  --serve --draft dflash2 \
+  --pack /home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs-abliterated/pack-GSQ-RCO-IQ3_XXS-abliterated \
+  --native /home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs-abliterated/trunk40-GSQ-RCO-IQ3_XXS-abliterated.gguf \
+  --native-dense-gguf /home/yys/project/bigmodelproject/Strata-data/qwen4-35b-a3b-gsq-rco-iq3xxs-abliterated/trunk40-GSQ-RCO-IQ3_XXS-abliterated.gguf \
+  --ple-gguf /home/yys/project/bigmodelproject/strata-3080-author/downloads/Qwen4-35B-A3B-ngram-Q8_0.gguf \
+  --expert-profile /home/yys/project/bigmodelproject/strata-3080-author/models/expert-profile.bin \
+  --expert-cache auto --prefill 8192 --max-context 327680 \
+  --rope-scaling yarn --rope-scale 1.25 \
+  --kv k8v4 --kv-resident 196608 --vram-reserve-mib 512 \
+  --spec 8 --prompt-cache 12 --prompt-cache-spread \
+  --conversation-cache-mib 24576 --conversation-cache-slots 8 \
+  --conversation-cache-min-tokens 8192 \
+  --conversation-spill-dir /home/yys/project/bigmodelproject/Strata-data/gsq/spill \
+  --conversation-cache-park-gain 4096 --conversation-cache-rewind-keep 4096 \
+  --draft-fallback none \
+  --draft-model /home/yys/project/bigmodelproject/strata-3080-author/downloads/dflash2-q4_0-sel4.pack \
+  --draft-tap block-input --draft-conf 0.42 \
+  --mtp-draft-vocab /home/yys/project/bigmodelproject/strata-3080-author/src/terminal/data/draft_vocab.bin \
+  --draft-cap 64 --lookup-max-t 64 --lookup-sizes 16,32,48,64 --vision
+```
+
+> 采样默认值：`temperature=0.3`、`top_p=0.98`、`top_k=20`、`effort=high`、`thinking=on`。
+
 ---
 
 ## 5. 常见故障与处理
