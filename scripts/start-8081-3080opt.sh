@@ -3,12 +3,14 @@
 set -eu
 B=/home/yys/project/bigmodelproject
 G=$B/Strata-data/gsq
-PY=/home/yys/.local/share/strata/components/control/0.1.77/python/bin/python3.12
+PY=/home/yys/.local/share/strata/components/control/0.1.83/python/bin/python3.12
 [ -x "$PY" ] || PY=python3
 T=$B/Strata-gsq-0230-3080opt/terminal
 QUANT="${1:-iq3xxs}"
 if [ "$QUANT" = "iq3s" ]; then
   CFG=$G/scripts/gsq-iq3s-3080opt-229k-8081.json
+elif [ "$QUANT" = "iq3xxs-abl" ] || [ "$QUANT" = "abl" ]; then
+  CFG=$G/scripts/gsq-iq3xxs-abl-3080opt-320k-8081.json
 else
   CFG=$G/scripts/gsq-iq3xxs-3080opt-320k-8081.json
 fi

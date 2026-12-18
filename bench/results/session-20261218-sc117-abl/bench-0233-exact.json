@@ -1,0 +1,723 @@
+{
+ "label": "0233-exact",
+ "port": 8081,
+ "started": "2026-12-18 00:00:01 CST",
+ "groups": {
+  "chat": {
+   "runs": [
+    {
+     "wall_s": -16.73491907119751,
+     "ttft_s": -19.213940620422363,
+     "usage": {
+      "prompt_tokens": 91,
+      "completion_tokens": 512,
+      "total_tokens": 603,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 512
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 91,
+      "prompt_ms": 282.9,
+      "prompt_per_token_ms": 3.109,
+      "prompt_per_second": 321.7,
+      "predicted_n": 512,
+      "predicted_ms": 2485.9,
+      "predicted_per_token_ms": 4.855,
+      "predicted_per_second": 206.0,
+      "draft_n": 508,
+      "draft_n_accepted": 310
+     },
+     "chunks": 512,
+     "text_chars": 0,
+     "reasoning_chars": 1409,
+     "text_head": "",
+     "completion_tokens": 512,
+     "prompt_tokens": 91,
+     "client_decode_tps": 206.24158319805468,
+     "client_prefill_tps": -4.736144542014288,
+     "srv_prefill_tps": 321.7,
+     "srv_decode_tps": 206.0,
+     "srv_prompt_n": 91,
+     "srv_cache_n": 0
+    },
+    {
+     "wall_s": 3.087435007095337,
+     "ttft_s": 0.2737150192260742,
+     "usage": {
+      "prompt_tokens": 91,
+      "completion_tokens": 512,
+      "total_tokens": 603,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 512
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 91,
+      "prompt_ms": 248.6,
+      "prompt_per_token_ms": 2.732,
+      "prompt_per_second": 366.0,
+      "predicted_n": 512,
+      "predicted_ms": 2826.6,
+      "predicted_per_token_ms": 5.521,
+      "predicted_per_second": 181.1,
+      "draft_n": 480,
+      "draft_n_accepted": 258
+     },
+     "chunks": 512,
+     "text_chars": 0,
+     "reasoning_chars": 1538,
+     "text_head": "",
+     "completion_tokens": 512,
+     "prompt_tokens": 91,
+     "client_decode_tps": 181.64600456045355,
+     "client_prefill_tps": 332.4625746051545,
+     "srv_prefill_tps": 366.0,
+     "srv_decode_tps": 181.1,
+     "srv_prompt_n": 91,
+     "srv_cache_n": 0
+    },
+    {
+     "wall_s": 2.9720184803009033,
+     "ttft_s": 0.2308213710784912,
+     "usage": {
+      "prompt_tokens": 90,
+      "completion_tokens": 512,
+      "total_tokens": 602,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 512
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 90,
+      "prompt_ms": 207.9,
+      "prompt_per_token_ms": 2.31,
+      "prompt_per_second": 432.9,
+      "predicted_n": 512,
+      "predicted_ms": 2747.0,
+      "predicted_per_token_ms": 5.365,
+      "predicted_per_second": 186.4,
+      "draft_n": 465,
+      "draft_n_accepted": 262
+     },
+     "chunks": 512,
+     "text_chars": 0,
+     "reasoning_chars": 1613,
+     "text_head": "",
+     "completion_tokens": 512,
+     "prompt_tokens": 90,
+     "client_decode_tps": 186.4794580975538,
+     "client_prefill_tps": 389.91190278215333,
+     "srv_prefill_tps": 432.9,
+     "srv_decode_tps": 186.4,
+     "srv_prompt_n": 90,
+     "srv_cache_n": 0
+    }
+   ],
+   "median": {
+    "prompt_tokens": 91,
+    "completion_tokens": 512,
+    "ttft_s": 0.23,
+    "client_prefill_tps": 332.46,
+    "client_decode_tps": 186.48,
+    "srv_prefill_tps": 366.0,
+    "srv_decode_tps": 186.4,
+    "wall_s": 2.97,
+    "vram_peak_mib": 18931
+   }
+  },
+  "code": {
+   "runs": [
+    {
+     "wall_s": 2.6026523113250732,
+     "ttft_s": 0.1420590877532959,
+     "usage": {
+      "prompt_tokens": 68,
+      "completion_tokens": 512,
+      "total_tokens": 580,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 512
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 68,
+      "prompt_ms": 114.1,
+      "prompt_per_token_ms": 1.678,
+      "prompt_per_second": 596.0,
+      "predicted_n": 512,
+      "predicted_ms": 2453.9,
+      "predicted_per_token_ms": 4.793,
+      "predicted_per_second": 208.6,
+      "draft_n": 524,
+      "draft_n_accepted": 310
+     },
+     "chunks": 510,
+     "text_chars": 0,
+     "reasoning_chars": 1592,
+     "text_head": "",
+     "completion_tokens": 512,
+     "prompt_tokens": 68,
+     "client_decode_tps": 207.76787425255347,
+     "client_prefill_tps": 478.6740579250435,
+     "srv_prefill_tps": 596.0,
+     "srv_decode_tps": 208.6,
+     "srv_prompt_n": 68,
+     "srv_cache_n": 0
+    },
+    {
+     "wall_s": 2.4366469383239746,
+     "ttft_s": 0.1455986499786377,
+     "usage": {
+      "prompt_tokens": 67,
+      "completion_tokens": 512,
+      "total_tokens": 579,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 512
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 67,
+      "prompt_ms": 126.7,
+      "prompt_per_token_ms": 1.891,
+      "prompt_per_second": 528.8,
+      "predicted_n": 512,
+      "predicted_ms": 2296.9,
+      "predicted_per_token_ms": 4.486,
+      "predicted_per_second": 222.9,
+      "draft_n": 551,
+      "draft_n_accepted": 331
+     },
+     "chunks": 511,
+     "text_chars": 0,
+     "reasoning_chars": 1825,
+     "text_head": "",
+     "completion_tokens": 512,
+     "prompt_tokens": 67,
+     "client_decode_tps": 223.17508132087235,
+     "client_prefill_tps": 460.16910191015006,
+     "srv_prefill_tps": 528.8,
+     "srv_decode_tps": 222.9,
+     "srv_prompt_n": 67,
+     "srv_cache_n": 0
+    },
+    {
+     "wall_s": 2.3649606704711914,
+     "ttft_s": 0.11488986015319824,
+     "usage": {
+      "prompt_tokens": 68,
+      "completion_tokens": 512,
+      "total_tokens": 580,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 512
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 68,
+      "prompt_ms": 92.4,
+      "prompt_per_token_ms": 1.359,
+      "prompt_per_second": 735.9,
+      "predicted_n": 512,
+      "predicted_ms": 2260.8,
+      "predicted_per_token_ms": 4.416,
+      "predicted_per_second": 226.5,
+      "draft_n": 503,
+      "draft_n_accepted": 322
+     },
+     "chunks": 511,
+     "text_chars": 0,
+     "reasoning_chars": 1804,
+     "text_head": "",
+     "completion_tokens": 512,
+     "prompt_tokens": 68,
+     "client_decode_tps": 227.2270218407463,
+     "client_prefill_tps": 591.8712052510672,
+     "srv_prefill_tps": 735.9,
+     "srv_decode_tps": 226.5,
+     "srv_prompt_n": 68,
+     "srv_cache_n": 0
+    }
+   ],
+   "median": {
+    "prompt_tokens": 68,
+    "completion_tokens": 512,
+    "ttft_s": 0.14,
+    "client_prefill_tps": 478.67,
+    "client_decode_tps": 223.18,
+    "srv_prefill_tps": 596.0,
+    "srv_decode_tps": 222.9,
+    "wall_s": 2.44,
+    "vram_peak_mib": 18876
+   }
+  },
+  "zh": {
+   "runs": [
+    {
+     "wall_s": 2.962445020675659,
+     "ttft_s": 0.31346583366394043,
+     "usage": {
+      "prompt_tokens": 71,
+      "completion_tokens": 512,
+      "total_tokens": 583,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 400
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 71,
+      "prompt_ms": 275.3,
+      "prompt_per_token_ms": 3.877,
+      "prompt_per_second": 257.9,
+      "predicted_n": 512,
+      "predicted_ms": 2655.5,
+      "predicted_per_token_ms": 5.187,
+      "predicted_per_second": 192.8,
+      "draft_n": 535,
+      "draft_n_accepted": 284
+     },
+     "chunks": 508,
+     "text_chars": 162,
+     "reasoning_chars": 785,
+     "text_head": "## 京都两日赏秋行程\n\n**第一天：东山红叶线**\n\n清晨先去东福寺，通天桥一带的枫叶层层叠叠，八时前抵达可避开人潮。随后沿本愿寺、九品佛慢慢走，午后到永观堂——这里被称为京都红叶之最，池面映着倒影，傍晚若开放夜间参拜尤其动人。\n\n安静的散步路线推荐\"哲学之道\"：从永观堂往北沿疏水渠步行约两公里，两侧樱树在秋天转为金黄，",
+     "completion_tokens": 512,
+     "prompt_tokens": 71,
+     "client_decode_tps": 192.95496554737886,
+     "client_prefill_tps": 226.49996387203552,
+     "srv_prefill_tps": 257.9,
+     "srv_decode_tps": 192.8,
+     "srv_prompt_n": 71,
+     "srv_cache_n": 0
+    },
+    {
+     "wall_s": 2.9361202716827393,
+     "ttft_s": 0.27840471267700195,
+     "usage": {
+      "prompt_tokens": 69,
+      "completion_tokens": 512,
+      "total_tokens": 581,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 512
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 69,
+      "prompt_ms": 252.1,
+      "prompt_per_token_ms": 3.654,
+      "prompt_per_second": 273.7,
+      "predicted_n": 512,
+      "predicted_ms": 2661.1,
+      "predicted_per_token_ms": 5.197,
+      "predicted_per_second": 192.4,
+      "draft_n": 429,
+      "draft_n_accepted": 269
+     },
+     "chunks": 512,
+     "text_chars": 0,
+     "reasoning_chars": 696,
+     "text_head": "",
+     "completion_tokens": 512,
+     "prompt_tokens": 69,
+     "client_decode_tps": 192.3410102005048,
+     "client_prefill_tps": 247.84063220959928,
+     "srv_prefill_tps": 273.7,
+     "srv_decode_tps": 192.4,
+     "srv_prompt_n": 69,
+     "srv_cache_n": 0
+    },
+    {
+     "wall_s": 22.346985578536987,
+     "ttft_s": 0.1266014575958252,
+     "usage": {
+      "prompt_tokens": 68,
+      "completion_tokens": 512,
+      "total_tokens": 580,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 512
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 68,
+      "prompt_ms": 101.4,
+      "prompt_per_token_ms": 1.491,
+      "prompt_per_second": 670.6,
+      "predicted_n": 512,
+      "predicted_ms": 2709.4,
+      "predicted_per_token_ms": 5.292,
+      "predicted_per_second": 189.0,
+      "draft_n": 477,
+      "draft_n_accepted": 265
+     },
+     "chunks": 511,
+     "text_chars": 0,
+     "reasoning_chars": 682,
+     "text_head": "",
+     "completion_tokens": 512,
+     "prompt_tokens": 68,
+     "client_decode_tps": 22.99776312297806,
+     "client_prefill_tps": 537.1186184687526,
+     "srv_prefill_tps": 670.6,
+     "srv_decode_tps": 189.0,
+     "srv_prompt_n": 68,
+     "srv_cache_n": 0
+    }
+   ],
+   "median": {
+    "prompt_tokens": 69,
+    "completion_tokens": 512,
+    "ttft_s": 0.28,
+    "client_prefill_tps": 247.84,
+    "client_decode_tps": 192.34,
+    "srv_prefill_tps": 273.7,
+    "srv_decode_tps": 192.4,
+    "wall_s": 2.96,
+    "vram_peak_mib": 18831
+   }
+  },
+  "doc4k": {
+   "runs": [
+    {
+     "wall_s": -15.246021032333374,
+     "ttft_s": -16.569067001342773,
+     "usage": {
+      "prompt_tokens": 3933,
+      "completion_tokens": 256,
+      "total_tokens": 4189,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 155
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 3933,
+      "prompt_ms": 2891.2,
+      "prompt_per_token_ms": 0.735,
+      "prompt_per_second": 1360.3,
+      "predicted_n": 256,
+      "predicted_ms": 1329.5,
+      "predicted_per_token_ms": 5.193,
+      "predicted_per_second": 192.6,
+      "draft_n": 238,
+      "draft_n_accepted": 144
+     },
+     "chunks": 253,
+     "text_chars": 382,
+     "reasoning_chars": 657,
+     "text_head": "**Short answer: the document is not an installation guide.** It presumes an already-built environment and focuses on measuring and optimizing decode throughput.\n\nWhat it does say about running models:",
+     "completion_tokens": 256,
+     "prompt_tokens": 3933,
+     "client_decode_tps": 192.86159265762828,
+     "client_prefill_tps": -237.37003415347803,
+     "srv_prefill_tps": 1360.3,
+     "srv_decode_tps": 192.6,
+     "srv_prompt_n": 3933,
+     "srv_cache_n": 0
+    },
+    {
+     "wall_s": 2.606586456298828,
+     "ttft_s": 1.3282487392425537,
+     "usage": {
+      "prompt_tokens": 3932,
+      "completion_tokens": 256,
+      "total_tokens": 4188,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 256
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 3932,
+      "prompt_ms": 1295.0,
+      "prompt_per_token_ms": 0.329,
+      "prompt_per_second": 3036.3,
+      "predicted_n": 256,
+      "predicted_ms": 1284.3,
+      "predicted_per_token_ms": 5.017,
+      "predicted_per_second": 199.3,
+      "draft_n": 244,
+      "draft_n_accepted": 151
+     },
+     "chunks": 256,
+     "text_chars": 0,
+     "reasoning_chars": 882,
+     "text_head": "",
+     "completion_tokens": 256,
+     "prompt_tokens": 3932,
+     "client_decode_tps": 199.70795200051984,
+     "client_prefill_tps": 2960.2889005881984,
+     "srv_prefill_tps": 3036.3,
+     "srv_decode_tps": 199.3,
+     "srv_prompt_n": 3932,
+     "srv_cache_n": 0
+    },
+    {
+     "wall_s": 2.990461826324463,
+     "ttft_s": 1.6718640327453613,
+     "usage": {
+      "prompt_tokens": 3933,
+      "completion_tokens": 256,
+      "total_tokens": 4189,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 256
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 3933,
+      "prompt_ms": 1636.7,
+      "prompt_per_token_ms": 0.416,
+      "prompt_per_second": 2403.0,
+      "predicted_n": 256,
+      "predicted_ms": 1324.0,
+      "predicted_per_token_ms": 5.172,
+      "predicted_per_second": 193.4,
+      "draft_n": 309,
+      "draft_n_accepted": 149
+     },
+     "chunks": 256,
+     "text_chars": 0,
+     "reasoning_chars": 888,
+     "text_head": "",
+     "completion_tokens": 256,
+     "prompt_tokens": 3933,
+     "client_decode_tps": 193.53618232958354,
+     "client_prefill_tps": 2352.464029949634,
+     "srv_prefill_tps": 2403.0,
+     "srv_decode_tps": 193.4,
+     "srv_prompt_n": 3933,
+     "srv_cache_n": 0
+    }
+   ],
+   "median": {
+    "prompt_tokens": 3933,
+    "completion_tokens": 256,
+    "ttft_s": 1.33,
+    "client_prefill_tps": 2352.46,
+    "client_decode_tps": 193.54,
+    "srv_prefill_tps": 2403.0,
+    "srv_decode_tps": 193.4,
+    "wall_s": 2.61,
+    "vram_peak_mib": 18832
+   }
+  },
+  "doc32k": {
+   "runs": [
+    {
+     "wall_s": 14.84616732597351,
+     "ttft_s": 13.42456340789795,
+     "usage": {
+      "prompt_tokens": 37279,
+      "completion_tokens": 256,
+      "total_tokens": 37535,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 250
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 37279,
+      "prompt_ms": 13282.2,
+      "prompt_per_token_ms": 0.356,
+      "prompt_per_second": 2806.7,
+      "predicted_n": 256,
+      "predicted_ms": 1428.8,
+      "predicted_per_token_ms": 5.581,
+      "predicted_per_second": 179.2,
+      "draft_n": 254,
+      "draft_n_accepted": 142
+     },
+     "chunks": 255,
+     "text_chars": 31,
+     "reasoning_chars": 986,
+     "text_head": "**Installing and running Strata",
+     "completion_tokens": 256,
+     "prompt_tokens": 37279,
+     "client_decode_tps": 179.4772585819292,
+     "client_prefill_tps": 2776.9245723155504,
+     "srv_prefill_tps": 2806.7,
+     "srv_decode_tps": 179.2,
+     "srv_prompt_n": 37279,
+     "srv_cache_n": 0
+    },
+    {
+     "wall_s": 16.116896867752075,
+     "ttft_s": 14.726075172424316,
+     "usage": {
+      "prompt_tokens": 37281,
+      "completion_tokens": 256,
+      "total_tokens": 37537,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 241
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 37281,
+      "prompt_ms": 14628.4,
+      "prompt_per_token_ms": 0.392,
+      "prompt_per_second": 2548.5,
+      "predicted_n": 256,
+      "predicted_ms": 1394.4,
+      "predicted_per_token_ms": 5.447,
+      "predicted_per_second": 183.6,
+      "draft_n": 245,
+      "draft_n_accepted": 142
+     },
+     "chunks": 255,
+     "text_chars": 55,
+     "reasoning_chars": 1020,
+     "text_head": "**Installing and running Strata models (≈150 words)**\n\n",
+     "completion_tokens": 256,
+     "prompt_tokens": 37281,
+     "client_decode_tps": 183.40594136826584,
+     "client_prefill_tps": 2531.631786710656,
+     "srv_prefill_tps": 2548.5,
+     "srv_decode_tps": 183.6,
+     "srv_prompt_n": 37281,
+     "srv_cache_n": 0
+    },
+    {
+     "wall_s": 15.546966791152954,
+     "ttft_s": 14.191292524337769,
+     "usage": {
+      "prompt_tokens": 37282,
+      "completion_tokens": 256,
+      "total_tokens": 37538,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 67
+      }
+     },
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 37282,
+      "prompt_ms": 14100.1,
+      "prompt_per_token_ms": 0.378,
+      "prompt_per_second": 2644.1,
+      "predicted_n": 256,
+      "predicted_ms": 1362.8,
+      "predicted_per_token_ms": 5.323,
+      "predicted_per_second": 187.8,
+      "draft_n": 261,
+      "draft_n_accepted": 152
+     },
+     "chunks": 253,
+     "text_chars": 767,
+     "reasoning_chars": 278,
+     "text_head": "**Installing and running Strata models**\n\nStrata (0.2.27) runs language models locally via a desktop app, Terminal, and inference engine. There are two install routes, and you should pick one: the Ter",
+     "completion_tokens": 256,
+     "prompt_tokens": 37282,
+     "client_decode_tps": 188.35560098352653,
+     "client_prefill_tps": 2627.103904458467,
+     "srv_prefill_tps": 2644.1,
+     "srv_decode_tps": 187.8,
+     "srv_prompt_n": 37282,
+     "srv_cache_n": 0
+    }
+   ],
+   "median": {
+    "prompt_tokens": 37281,
+    "completion_tokens": 256,
+    "ttft_s": 14.19,
+    "client_prefill_tps": 2627.1,
+    "client_decode_tps": 183.41,
+    "srv_prefill_tps": 2644.1,
+    "srv_decode_tps": 183.6,
+    "wall_s": 15.55,
+    "vram_peak_mib": 19037
+   }
+  }
+ },
+ "warmup": {
+  "wall_s": 24.639503479003906,
+  "ttft_s": 4.774190664291382,
+  "usage": {
+   "prompt_tokens": 91,
+   "completion_tokens": 64,
+   "total_tokens": 155,
+   "prompt_tokens_details": {
+    "cached_tokens": 0
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 64
+   }
+  },
+  "timings": {
+   "cache_n": 0,
+   "prompt_n": 91,
+   "prompt_ms": 4551.2,
+   "prompt_per_token_ms": 50.013,
+   "prompt_per_second": 20.0,
+   "predicted_n": 64,
+   "predicted_ms": 350.9,
+   "predicted_per_token_ms": 5.483,
+   "predicted_per_second": 182.4,
+   "draft_n": 68,
+   "draft_n_accepted": 35
+  },
+  "chunks": 64,
+  "text_chars": 0,
+  "reasoning_chars": 267,
+  "text_head": "",
+  "completion_tokens": 64,
+  "prompt_tokens": 91,
+  "client_decode_tps": 3.1715496624115906,
+  "client_prefill_tps": 19.060822325475108,
+  "srv_prefill_tps": 20.0,
+  "srv_decode_tps": 182.4,
+  "srv_prompt_n": 91,
+  "srv_cache_n": 0
+ },
+ "finished": "2026-12-18 00:01:28 CST"
+}

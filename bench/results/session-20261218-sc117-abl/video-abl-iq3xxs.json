@@ -1,0 +1,18 @@
+{
+ "wall_s": 2.31,
+ "finish": "stop",
+ "timings": {
+  "cache_n": 0,
+  "prompt_n": 112,
+  "prompt_ms": 251.6,
+  "prompt_per_token_ms": 2.246,
+  "prompt_per_second": 445.2,
+  "predicted_n": 5,
+  "predicted_ms": 38.9,
+  "predicted_per_token_ms": 7.78,
+  "predicted_per_second": 128.5,
+  "draft_n": 8,
+  "draft_n_accepted": 2
+ },
+ "content": "红色 → 蓝色"
+}

@@ -1,0 +1,30 @@
+{
+ "wall_s": 0.72,
+ "finish": "stop",
+ "usage": {
+  "prompt_tokens": 100,
+  "completion_tokens": 17,
+  "total_tokens": 117,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 0
+  }
+ },
+ "timings": {
+  "cache_n": 0,
+  "prompt_n": 100,
+  "prompt_ms": 258.9,
+  "prompt_per_token_ms": 2.589,
+  "prompt_per_second": 386.2,
+  "predicted_n": 17,
+  "predicted_ms": 69.3,
+  "predicted_per_token_ms": 4.076,
+  "predicted_per_second": 245.3,
+  "draft_n": 16,
+  "draft_n_accepted": 13
+ },
+ "content": "左上：红色\n右上：绿色\n左下：蓝色\n右下：黄色",
+ "reasoning": ""
+}
