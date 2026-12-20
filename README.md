@@ -1,8 +1,8 @@
 # qwen4-GSQ-3080
 
-本仓库记录单张 **RTX 3080 20 GB**（WSL2 Ubuntu-24.04）上基于 `Strata v0.2.33`（`strata 0.1.83`）+ 68-SM 专项优化部署 **`Qwen4-35B-A3B GSQ-RCO IQ3_XXS`**（原版 & **`SC117` 去审查 `IQ3_XXS-abliterated`**）的完整源码、配置、调优实测与部署手册。在保住 **`327,680`（320K）上下文**、**`10,240 / 10,240` 全专家常驻显存（零门铃图）**、**DFlash2 投机加速**及 **CPU 视觉/4K 视频理解**的前提下，经 **`LimitMEMLOCK=infinity` 锁死 20.3 GiB PLE 表** 与 **`--draft-conf 0.42` 阈值校准** 后，`SC117 IQ3_XXS-abliterated` 思考模式 5 组中位数达到 **`chat 194.4 / code 238.6 / zh 201.7 / doc4k 204.2 / doc32k 187.5 tok/s`（`opt1` 曾达 `doc32k 206.6 tok/s`，`doc32k` Prefill `3,370.3 tok/s`）**，全面追平并多项反超此前原版 `0233` 峰值，同时解决历史 `ud-q4-k-m` 无法在 20 GB 显存全驻留及原版过度拒答问题。
+本仓库记录单张 **RTX 3080 20 GB**（WSL2 Ubuntu-24.04）上基于 `Strata v0.2.35`（`strata 0.1.85` / `v0.2.35-18-gdd5b3455f`）+ 68-SM 专项优化部署 **`Qwen4-35B-A3B GSQ-RCO IQ3_XXS`**（原版 & **`SC117` 去审查 `IQ3_XXS-abliterated`**）的完整源码、配置、调优实测、引擎横向对比（vs `seppia v0.8.1`）与客户端接入指南（`dsh-go` / `DSH`）。在保住 **`327,680`（320K）上下文**、**`10,240 / 10,240` 全专家常驻显存（零门铃图）**、**DFlash2 投机加速**及 **CPU 视觉/4K 视频理解**的前提下，经 **`LimitMEMLOCK=infinity` 锁死 20.3 GiB PLE 表** 与 **`--draft-conf 0.42` 阈值校准** 后，`SC117 IQ3_XXS-abliterated` 思考模式 5 组中位数达到 **`chat 194.4 / code 238.6 / zh 201.7 / doc4k 204.2 / doc32k 187.5 tok/s`（`opt1` 曾达 `doc32k 206.6 tok/s`，`doc32k` Prefill `3,370.3 tok/s`）**，全面追平并多项反超此前原版峰值，同时解决历史 `ud-q4-k-m` 无法在 20 GB 显存全驻留及原版过度拒答问题。
 
-更新日期：2026-12-18。测试机：`cole007`（Windows + WSL2 Ubuntu-24.04，双路 Intel Xeon E5-2678 v3，WSL 可见 `98 GiB` 内存，RTX 3080 `20,480 MiB`，驱动 `610.88`，CUDA `13.0`，功耗上限 `230 W`，`PCIe Gen3 x16`）。
+更新日期：2026-12-20。测试机：`cole007`（Windows + WSL2 Ubuntu-24.04，双路 Intel Xeon E5-2678 v3，WSL 可见 `98 GiB` 内存，RTX 3080 `20,480 MiB`，驱动 `610.88`，CUDA `13.0`，功耗上限 `230 W`，`PCIe Gen3 x16`）。
 
 ---
 
@@ -10,12 +10,17 @@
 
 ```text
 qwen4-GSQ-3080/
-├── README.md                                          本文档（含原版 IQ3_XXS 与 SC117 Abliterated 完整对比及 0.2.33/Memlock 优化）
+├── README.md                                          本文档（含原版 IQ3_XXS 与 SC117 Abliterated 对比、v0.2.35/Memlock、seppia 对照及客户端接入）
 ├── docs/
-│   └── 2026-12-07-initial-iq3xxs.md                   初版部署记录归档（25745511 / int8 KV / BF16 PLE）
-├── src/                                               Strata v0.2.33 (engine 0.1.83) 完整源码快照（含 3080opt + 视觉/视频补丁，MIT）
+│   ├── 2026-12-07-initial-iq3xxs.md                   初版部署记录归档（25745511 / int8 KV / BF16 PLE）
+│   ├── 2026-12-20-seppia-vs-strata-3080.md            Strata 8081 vs sfumato-ai/seppia v0.8.1 同机对比实测
+│   └── dsh-go-strata-integration.md                   dsh-go / DSH 本地直连与多协议接入排查指南
+├── src/                                               Strata v0.2.35 (engine/control 0.1.85) 完整源码快照（含 3080opt + 视觉/视频补丁，MIT）
 ├── configs/
-│   ├── gsq-iq3xxs-abl-3080opt-320k-8081.json          当前主用去审查最优配置（SC117 IQ3_XXS-abliterated, 320K, YaRN 1.25, draft-conf 0.42, vision）
+│   ├── clients/
+│   │   ├── dsh-go-model-channels.example.json         dsh-go 多协议通道去敏模板（openai / responses / anthropic + 本地/公网回退）
+│   │   └── dsh-llm-pi-ai-strata.example.yml           DSH llm-pi-ai providers 去敏模板（strata-local + strata-wsl）
+│   ├── gsq-iq3xxs-abl-3080opt-320k-8081.json          当前主用去审查最优配置（SC117 IQ3_XXS-abliterated, 320K, YaRN 1.25, draft-conf 0.42, vision, MCP）
 │   ├── gsq-iq3xxs-3080opt-320k-8081.json              原版最优配置（IQ3_XXS, 320K, YaRN 1.25, STRATA_RTX30_Q4=1, draft-conf 0.35, vision）
 │   ├── gsq-iq3s-3080opt-229k-8081.json                高精度备用配置（IQ3_S, 229K, kv-resident 163840）
 │   ├── gsq-dflash2-s6-8081.json                       2026-12-07 历史配置
@@ -24,15 +29,16 @@ qwen4-GSQ-3080/
 │   └── reference-8080-qwen4-official-dflash2-s6-8080.json
 ├── scripts/
 │   ├── systemd/
-│   │   ├── strata-8081.service                        系统级 systemd 服务（含 LimitMEMLOCK=infinity，锁定 20.3 GiB PLE 表）
+│   │   ├── strata-8081.service                        系统级 systemd 服务（control 0.1.85 + LimitMEMLOCK=infinity，锁定 20.3 GiB PLE 表）
 │   │   └── active-8081.env                            当前激活的配置文件路径切换文件（iq3xxs / iq3xxs-abl）
 │   ├── frp-caddy/
-│   │   └── Caddyfile.example                          去敏版外网 HTTPS 反代模板（适配 0.1.83 Web UI 与 /v1/messages、/v1/responses）
+│   │   └── Caddyfile.example                          去敏版外网 HTTPS 反代模板（/__login Cookie 登录 + Bearer / X-Api-Key 多协议鉴权）
+│   ├── web_search_mcp.py                              零依赖 stdio MCP 服务（web_search / fetch_url）
 │   ├── dl-gsq-abl.sh                                  下载并校验 SC117 IQ3_XXS-abliterated 分片 1（15.54 GB）
 │   ├── prep-gsq-abl.sh                                拆包并转换 SC117 IQ3_XXS-abliterated 为 Strata pack 格式
 │   ├── dl-3080opt-assets.sh                           下载并校验 ngram-Q8_0 和 dflash2-q4_0-sel4.pack
 │   ├── build-0230-3080opt.sh                          sm_86 + q4_lite + WINDOW_MAX_T=64 编译脚本
-│   ├── start-8081-3080opt.sh                          命令行手动启停/切换（iq3xxs | iq3xxs-abl | iq3s）
+│   ├── start-8081-3080opt.sh                          命令行手动启停/切换（iq3xxs | iq3xxs-abl | iq3s，control 0.1.85）
 │   ├── stop-8081-gsq.sh                               停止 8081
 │   ├── dl-gsq.sh / prep-gsq.sh                        下载并转换原版 IQ3_XXS 主模型权重
 │   └── build-gsq.sh / common-8081.sh / start-8081-gsq.sh  历史脚本
@@ -40,6 +46,7 @@ qwen4-GSQ-3080/
 │   ├── strata-0230-3080opt.patch                      Strata-gsq-0230（884d957ed）上的 12 文件 3080 补丁
 │   ├── strata-0230-vision-video.patch                 图片/视频抽帧补丁
 │   ├── pr8514-merged-into-6172a47b.patch              2026-12-07 PR #8514 合并补丁
+│   ├── dsh-go-bare-origin-v1.patch                    dsh_agent_host 网关/通道自动补 /v1 补丁（兼容裸本地/反代 URL）
 │   └── README.md
 └── bench/
     ├── bench_opt_think.py                             5 组速度压测脚本（chat / code / zh / doc4k / doc32k）
@@ -52,7 +59,7 @@ qwen4-GSQ-3080/
         └── deploy-logs/                               下载与转换日志
 ```
 
-`src/` 已同步至本地实跑的 `Strata v0.2.33`（`strata 0.1.83`，含 3080opt、YaRN、CPU `strata-vision` 与 `video_frames.py`，不含 `.git`、`build*`、模型权重或编译产物）。
+`src/` 已同步至本地实跑的 `Strata v0.2.35`（`strata 0.1.85`，对应 `v0.2.35-18-gdd5b3455f`，含 3080opt、YaRN、CPU `strata-vision` 与 `video_frames.py`，不含 `.git`、`build*`、模型权重或编译产物）。
 
 ---
 
@@ -75,7 +82,7 @@ qwen4-GSQ-3080/
 ### 2.2 全系列累计优化项
 
 1. **基础架构优化（沿用并完善前版 `3080opt`）**：
-   - `Strata` 从 `v0.2.30` 升级至 **`v0.2.33`（`strata 0.1.83`）**，新增 `STRATA_RTX30_Q4=1`、`YaRN 1.25`（`--rope-scaling yarn --rope-scale 1.25` 覆盖 `327,680` 超长上下文）；
+   - `Strata` 从 `v0.2.30` 升级至 **`v0.2.35`（`strata 0.1.85` / `v0.2.35-18-gdd5b3455f`）**，启用 `STRATA_RTX30_Q4=1`、`YaRN 1.25`（`--rope-scaling yarn --rope-scale 1.25` 覆盖 `327,680` 超长上下文）；
    - `BF16` PLE（`38.1 GiB`）替换为 `Q8_0` PLE（`20.3 GiB`）；
    - DFlash2 采用 `dflash2-q4_0-sel4.pack`（`222.7 MB`）+ `draft_vocab.bin`（`106,299` 词表）；
    - `--prefill 8192` + `STRATA_LFUSE=1` + `--kv k8v4 --kv-resident 196608 --vram-reserve-mib 512` + 64-token 后缀查找图；
@@ -116,13 +123,21 @@ qwen4-GSQ-3080/
 
 > 因为 `strata-vision` 跑在 CPU 24 线程上，4K 原图会按 `max_tokens: 1024` 保留高分辨率编码（CPU 编码约占 ~10 s）；4K 视频经 `video_frames.py` + `ffmpeg` 默认按长边 `640px` 抽帧，耗时反而比单张 4K 原图更短。视频体积硬上限为 `128 MiB`（`video_frames.py`），单次最多 32 帧 / 长边 1280px。
 
+### 2.5 同机横向对照：`Strata 8081` vs `sfumato-ai/seppia v0.8.1`（2026-12-20）
+
+在同机同模型 / 同权重预算约束（`>= 256K` 上下文、`RTX 3080 20 GB`）下对 [`sfumato-ai/seppia`](https://github.com/sfumato-ai/seppia) `v0.8.1 (cu134)` 进行了实测对照，结论汇总如下（完整数据表见 [docs/2026-12-20-seppia-vs-strata-3080.md](docs/2026-12-20-seppia-vs-strata-3080.md)）：
+
+- **同权重 `GSQ-RCO-IQ3_XXS` 对照**：`seppia` 缺少 `iq2_xxs/iq3_s` 原生 MMA 内核（`moe_mma=OFF`）且通用 `DFlash2` 草稿词表未针对 `IQ3_XXS` 裁剪适配，`chat_greedy`（`146.9` vs `226.1 tok/s`）与 `8K Decode`（`114.7–125.8` vs `170.8 tok/s`）均明显慢于 `Strata 8081`，且不支持视频。
+- **切换 `UD-IQ4_XS`（4-bit）对照**：`seppia` 开启 `moe_mma=ON` 后 `8K Prefill` 提升至 **`~5,200 tok/s`**、代码/数学峰值可达 **`318–433 tok/s`**；但在 20 GB 显存下只能放 `228–230 / 256` 专家槽（约 `10%` 内存回退、剩余显存仅 `491–699 MiB`）、并发槽位退至 `1–2` 路、仍无视频支持，且 `chat_greedy`（`173–178 tok/s`）仍低于 `Strata 8081`（`226.1 tok/s`）。
+- **结论**：日常多模态（图文 + 视频）、高稳定并发（8 路槽位 / 1.4 GiB 显存余量）与 3-bit 全常驻解码仍保留 **`Strata 8081`** 作为主力服务。
+
 ---
 
 ## 3. 如何部署这个项目
 
-以下命令在 WSL2 Ubuntu-24.04 中执行。前提：单张 RTX 3080 20 GB（10 GB / 12 GB 不适用）、CUDA 13.0、GCC 13、Ninja、Python 3.12（Strata Control `0.1.83`）与至少 `75 GB` 本地 SSD（若同时保留原版与 SC117 两套 pack）。
+以下命令在 WSL2 Ubuntu-24.04 中执行。前提：单张 RTX 3080 20 GB（10 GB / 12 GB 不适用）、CUDA 13.0、GCC 13、Ninja、Python 3.12（Strata Control `0.1.85`）与至少 `75 GB` 本地 SSD（若同时保留原版与 SC117 两套 pack）。
 
-### 3.1 同步源码与编译（`v0.2.33` / `engine 0.1.83` + CPU Vision）
+### 3.1 同步源码与编译（`v0.2.35` / `engine 0.1.85` + CPU Vision）
 
 ```bash
 git clone https://github.com/tyloryang/qwen4-GSQ-3080.git
@@ -164,6 +179,7 @@ mkdir -p /home/yys/project/bigmodelproject/Strata-data/gsq/{scripts,logs,spill}
 cp qwen4-GSQ-3080/configs/gsq-iq3xxs-abl-3080opt-320k-8081.json \
    qwen4-GSQ-3080/configs/gsq-iq3xxs-3080opt-320k-8081.json \
    qwen4-GSQ-3080/scripts/start-8081-3080opt.sh \
+   qwen4-GSQ-3080/scripts/web_search_mcp.py \
    qwen4-GSQ-3080/scripts/systemd/active-8081.env \
    /home/yys/project/bigmodelproject/Strata-data/gsq/scripts/
 
@@ -192,9 +208,15 @@ grep -E "PLE table locked|10240 slots|DFlash2|VRAM free" /home/yys/project/bigmo
 
 ### 3.5 可选：FRP + Caddy 外网 HTTPS 反代
 
-仓库 `scripts/frp-caddy/Caddyfile.example` 提供了适配 Strata `0.1.83` 的去敏反代模板（本地 Caddy 监听 `127.0.0.1:18443` 申请 Let's Encrypt 短效 IP 证书再由 `frpc` 映射到公网端口）：
-- 浏览器访问 Web UI 强制走 HTTP Basic Auth + 同源防 CSRF；
-- API 端点已放行 `/v1/models*`、`/v1/chat/completions`、`/v1/messages`（支持 `Authorization: Bearer` 与 `X-Api-Key`）、`/v1/responses`，以及 Web UI 所需的 `/config`、`/settings`、`/status`、`/api/expert-heat`、`/tool-media/*`。
+仓库 `scripts/frp-caddy/Caddyfile.example` 提供了适配 Strata `0.1.85` 的去敏反代模板（本地 Caddy 监听 `127.0.0.1:18443` 申请 Let's Encrypt 短效 IP 证书再由 `frpc` 映射到公网端口，`{$PUBLIC_HOST}` / `{$PUBLIC_PORT}` / `{$STRATA_FRP_TOKEN}` 通过环境变量注入）：
+- Web UI 路径（`/`、`/web/*`、`/health`、`/config`、`/settings`、`/status`、`/api/expert-heat`、`/tool-media/*` 等）通过 `/__login`（`127.0.0.1:18444`）或 `?key=...` 登录写入 `strata_key` Cookie，同时支持 `Authorization: Bearer` 与 `X-Api-Key`，对 `/settings` 与 `/config` 的 POST 校验同源防 CSRF；
+- API 端点已放行 `/v1/models*`、`/models*`、`/v1/chat/completions`、`/v1/messages`（含 `/count_tokens`）、`/v1/responses`、`/completion`，统一校验 `Authorization: Bearer` 或 `X-Api-Key`。
+
+### 3.6 可选：`dsh-go` / DeepSeek Harness (`DSH`) 本地直连接入
+
+针对 Windows 端 **`dsh-go`** 与内置 **`dsh web`（`llm-pi-ai`）** 接入 WSL2 本地 `Strata 8081` 及公网映射兜底，仓库新增完整排查文档、通道模板与宿主网关补丁（[docs/dsh-go-strata-integration.md](docs/dsh-go-strata-integration.md)）：
+- 网关/通道补丁：[patches/dsh-go-bare-origin-v1.patch](patches/dsh-go-bare-origin-v1.patch)（修复仅填写裸原点如 `http://127.0.0.1:8081` 时 `/models` 返回 `200` 但聊天返回 `404` 的问题，自动为 OpenAI/Responses 补齐 `/v1` 并在 `404` 时单次回退无 `/v1` 路径）；
+- 客户端模板：[configs/clients/dsh-go-model-channels.example.json](configs/clients/dsh-go-model-channels.example.json)（优先直连 `http://127.0.0.1:8081` 并挂载 `openai` / `responses` / `anthropic` 三协议端点，公网 `strata` 作为 fallback）与 [configs/clients/dsh-llm-pi-ai-strata.example.yml](configs/clients/dsh-llm-pi-ai-strata.example.yml)（修复 `llm-pi-ai` 校验规则，接入 `strata-local` 与 `strata-wsl`）。
 
 ---
 
@@ -212,8 +234,10 @@ grep -E "PLE table locked|10240 slots|DFlash2|VRAM free" /home/yys/project/bigmo
 | `--draft-conf` | **`0.42`**（SC117）/ `0.35`（原版） | selector 累积概率截断阈值；`SC117` 下由 `0.35` 上调到 `0.42` 以适配去审查分布 |
 | `--spec` / `--draft-cap` / `--lookup-max-t` | `8` / `64` / `64` | 配合 `--lookup-sizes 16,32,48,64` 支持最长 64 token 后缀查找 |
 | `LimitMEMLOCK`（systemd） | `infinity` | 解除 WSL `64 MiB` 默认限制，将 `20.3 GiB` PLE 表真正锁定物理内存 |
-| `STRATA_RTX30_Q4` / `STRATA_LFUSE` / `STRATA_3080_*` | 均设为 `1` | 启用 `0.2.33` Ampere 30 系专属融合、Q6_K 输出头预取与分段 Top-K 图 |
+| `STRATA_RTX30_Q4` / `STRATA_LFUSE` / `STRATA_3080_*` | 均设为 `1` | 启用 `0.2.35` Ampere 30 系专属融合、Q6_K 输出头预取与分段 Top-K 图 |
 | `--vision` / `STRATA_VIDEO_*` | CPU `24` 线程 / 默认 `12` 帧 `640px` | 零显存开销图片与抽帧视频；支持在请求体覆盖 `max_frames`（1–32）和 `max_side`（128–1280） |
+
+> 注：若本地或经外网反代需要启用接口鉴权，可在实机部署副本 `gsq-iq3xxs-abl-3080opt-320k-8081.json` 中自行补充 `"api_key": "<your-secret>"`（仓库示例文件已省略该字段）。
 
 ### 4.1 实机最优完整启动参数（当前 `8081` 生效命令行与环境变量）
 
@@ -221,7 +245,7 @@ grep -E "PLE table locked|10240 slots|DFlash2|VRAM free" /home/yys/project/bigmo
 
 ```bash
 # systemd ExecStart
-/home/yys/.local/share/strata/components/control/0.1.83/python/bin/python3.12 \
+/home/yys/.local/share/strata/components/control/0.1.85/python/bin/python3.12 \
   /home/yys/project/bigmodelproject/Strata-gsq-0230-3080opt/terminal/serve/server.py \
   --engine strata \
   --config /home/yys/project/bigmodelproject/Strata-data/gsq/scripts/gsq-iq3xxs-abl-3080opt-320k-8081.json \
@@ -280,7 +304,11 @@ STRATA_TOPK_SPLIT_AT=65536 \
 
 ### 外网反代访问 `/v1/messages`、`/v1/responses` 或 `#settings` 返回 `404`
 - **原因**：早期 `Caddyfile` 白名单仅放行 `/`、`/v1/models` 和 `/v1/chat/completions`。
-- **处理**：参照 [scripts/frp-caddy/Caddyfile.example](scripts/frp-caddy/Caddyfile.example) 更新路由白名单并重载 `caddy`。
+- **处理**：参照 [scripts/frp-caddy/Caddyfile.example](scripts/frp-caddy/Caddyfile.example) 更新路由白名单与 Cookie / Bearer / X-Api-Key 鉴权并重载 `caddy`。
+
+### `dsh-go` / `DSH` 拉取模型正常但聊天返回 `404`，或列表不显示 `strata-local`
+- **原因**：一方面 `dsh-go` 原版仅对 `anthropic` / `gemini` 补路径，填写裸地址（不带 `/v1`）访问 OpenAI/Responses 端点会触发 `/models` `200` 而推理 `404`；另一方面 `llm-pi-ai` 配置中出现非标准 `input`（如 `pdf`）或未加引号的 `off: null`（YAML 1.1 解析成 `false`）会导致整份 provider 配置被 schema 拒绝。
+- **处理**：按 [docs/dsh-go-strata-integration.md](docs/dsh-go-strata-integration.md) 应用 [patches/dsh-go-bare-origin-v1.patch](patches/dsh-go-bare-origin-v1.patch)（注意备份文件不要留在 `packages/dsh_agent_host/lib` 目录内）并参考 [configs/clients/](configs/clients/dsh-go-model-channels.example.json) 配置模板热重启宿主与 `dsh web`。
 
 ### 原版与 SC117 快速互切
 - 改 `/home/yys/project/bigmodelproject/Strata-data/gsq/scripts/active-8081.env` 中的 `CFG=` 指向 `gsq-iq3xxs-3080opt-320k-8081.json` 或 `gsq-iq3xxs-abl-3080opt-320k-8081.json`，然后执行 `sudo systemctl restart strata-8081.service`。

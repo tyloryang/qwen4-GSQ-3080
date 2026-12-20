@@ -1,0 +1,58 @@
+# 可直接并入 ~/.dsh/profiles/web/cordis.patch.yml 或 ~/.dsh/profiles/desktop/cordis.patch.yml
+# 的 llm-pi-ai.config.providers 节下；真实密钥请写入 ~/.dsh/.credentials.yaml 的 refs.STRATA_WSL_API_KEY
+      strata-local:
+        displayName: WSL Strata (本地直连 8081)
+        apiKeyEnv: STRATA_WSL_API_KEY
+        api: openai-completions
+        baseURL: http://127.0.0.1:8081/v1
+        streamIdleTimeoutMs: 600000
+        compat:
+          supportsStore: false
+          supportsDeveloperRole: false
+          supportsReasoningEffort: true
+          supportsUsageInStreaming: true
+          supportsStrictMode: false
+          maxTokensField: max_completion_tokens
+          thinkingFormat: openai
+        models:
+          - id: qwen4-35b-a3b-gsq-iq3xxs-abliterated
+            name: Qwen4-35B-A3B GSQ IQ3_XXS abliterated · 本地 8081
+            contextWindow: 327680
+            maxTokens: 65536
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              "off": none
+              low: low
+              medium: medium
+              high: high
+              xhigh: xhigh
+      strata-wsl:
+        displayName: WSL Strata (公网映射)
+        apiKeyEnv: STRATA_WSL_API_KEY
+        api: openai-completions
+        baseURL: https://<PUBLIC_HOST>:<PUBLIC_PORT>/v1
+        streamIdleTimeoutMs: 600000
+        compat:
+          supportsStore: false
+          supportsDeveloperRole: false
+          supportsReasoningEffort: true
+          supportsUsageInStreaming: true
+          supportsStrictMode: false
+          maxTokensField: max_completion_tokens
+          thinkingFormat: openai
+        models:
+          - id: qwen4-35b-a3b-gsq-iq3xxs-abliterated
+            name: Qwen4-35B-A3B GSQ IQ3_XXS abliterated · WSL Strata
+            contextWindow: 327680
+            maxTokens: 65536
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              "off": none
+              low: low
+              medium: medium
+              high: high
+              xhigh: xhigh

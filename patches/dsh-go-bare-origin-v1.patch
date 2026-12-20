@@ -1,0 +1,105 @@
+diff --git a/lib/agents/channels.js b/lib/agents/channels.js
+index 5797fdf..78dda21 100755
+--- a/lib/agents/channels.js
++++ b/lib/agents/channels.js
+@@ -219,9 +219,17 @@ function noteOf(raw) {
+ // order the addresses are asked. Anthropic's own takes x-api-key; services
+ // that speak its protocol often take a bearer instead.
+ const bearer = key => ({ authorization: `Bearer ${key}` });
++const openaiModelUrls = base => {
++  if (!base) return [`${OFFICIAL_BASE.openai}/models`];
++  try {
++    const parsed = new URL(base);
++    if (parsed.pathname === '/' || parsed.pathname === '') return [`${base}/v1/models`, `${base}/models`];
++  } catch {}
++  return [`${base}/models`];
++};
+ const MODEL_LISTS = {
+-  openai: (base, key) => [[`${base || OFFICIAL_BASE.openai}/models`], [bearer(key)]],
+-  responses: (base, key) => [[`${base || OFFICIAL_BASE.responses}/models`], [bearer(key)]],
++  openai: (base, key) => [openaiModelUrls(base), [bearer(key)]],
++  responses: (base, key) => [openaiModelUrls(base), [bearer(key)]],
+   anthropic: (base, key) => {
+     const root = base || OFFICIAL_BASE.anthropic;
+     return [[`${root}${root.endsWith('/v1') ? '' : '/v1'}/models?limit=1000`],
+diff --git a/lib/agents/gateway.js b/lib/agents/gateway.js
+index ab2e590..58a7bd4 100755
+--- a/lib/agents/gateway.js
++++ b/lib/agents/gateway.js
+@@ -176,18 +176,28 @@ function normalizeBaseUrl(protocol, raw) {
+   return trimmed.replace(/\/+$/, '');
+ }
+ 
+-function upstreamInferenceUrl(protocol, baseUrl, model, stream) {
++/** Appends `/v1` for OpenAI/Responses endpoints when `base` is a bare origin with no path. */
++function ensureOpenAiV1Root(base) {
++  try {
++    const parsed = new URL(base);
++    if (parsed.pathname === '/' || parsed.pathname === '') return `${base}/v1`;
++  } catch {}
++  return base;
++}
++
++function upstreamInferenceUrl(protocol, baseUrl, model, stream, { skipAutoV1 = false } = {}) {
+   const base = normalizeBaseUrl(protocol, baseUrl);
+   if (!base) return null;
++  const apiBase = skipAutoV1 ? base : ensureOpenAiV1Root(base);
+   if (protocol === 'anthropic') {
+     if (base.endsWith('/messages')) return base;
+     return base.endsWith('/v1') ? `${base}/messages` : `${base}/v1/messages`;
+   }
+   if (protocol === 'responses') {
+-    return base.endsWith('/responses') ? base : `${base}/responses`;
++    return base.endsWith('/responses') ? base : `${apiBase}/responses`;
+   }
+   if (protocol === 'openai') {
+-    return base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
++    return base.endsWith('/chat/completions') ? base : `${apiBase}/chat/completions`;
+   }
+   if (protocol === 'gemini') {
+     const root = /\/v1(?:beta)?$/i.test(base) ? base : `${base}/v1beta`;
+@@ -217,7 +227,7 @@ function upstreamModelsUrl(protocol, baseUrl) {
+     return `${root}/models?pageSize=1000`;
+   }
+   const clean = base.replace(/\/(?:chat\/completions|responses)$/, '');
+-  return `${clean}/models`;
++  return `${ensureOpenAiV1Root(clean)}/models`;
+ }
+ 
+ function selectUpstreamProtocol(inboundProtocol, channel) {
+@@ -777,17 +787,18 @@ export function createChannelGateway({
+       const targetModel = resolveTargetModel(requestedModel, cand.channel, translated, { routeChanged });
+       statFor(backendKey, cand.channel, upstreamProtocol, translated);
+ 
+-      const url = upstreamInferenceUrl(upstreamProtocol, baseUrl, targetModel, isStream);
+-      if (!url) continue;
+-
+       let omitStreamOptions = false;
+       let legacyMaxTokens = false;
++      let skipAutoV1 = false;
+ 
+       // Inner loop allows a single same-candidate compatibility downgrade (e.g. dropping stream_options)
+       // before counting as a candidate failure.
+       for (let compatRetry = 0; compatRetry < 2; compatRetry += 1) {
+         if (downstreamSignal.aborted || committed) return;
+ 
++        const url = upstreamInferenceUrl(upstreamProtocol, baseUrl, targetModel, isStream, { skipAutoV1 });
++        if (!url) break;
++
+         let ir = null;
+         let outgoingBody;
+         if (!translated) {
+@@ -845,6 +856,13 @@ export function createChannelGateway({
+           if (downstreamSignal.aborted) return;
+ 
+           // Same-candidate compatibility downgrade for older OpenAI-compatible proxies.
++          if ((upstreamProtocol === 'openai' || upstreamProtocol === 'responses') && upRes.status === 404 && compatRetry === 0 && !skipAutoV1) {
++            const normalized = normalizeBaseUrl(upstreamProtocol, baseUrl);
++            if (normalized && ensureOpenAiV1Root(normalized) !== normalized) {
++              skipAutoV1 = true;
++              continue;
++            }
++          }
+           if (translated && upstreamProtocol === 'openai' && upRes.status === 400 && compatRetry === 0) {
+             if (!omitStreamOptions && isStream && /stream_options|include_usage/i.test(errText)) {
+               omitStreamOptions = true;

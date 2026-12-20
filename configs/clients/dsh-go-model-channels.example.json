@@ -1,0 +1,61 @@
+{
+  "channels": [
+    {
+      "id": "strata",
+      "name": "strata",
+      "endpoints": {
+        "anthropic": "https://<PUBLIC_HOST>:<PUBLIC_PORT>",
+        "openai": "https://<PUBLIC_HOST>:<PUBLIC_PORT>/v1",
+        "responses": "https://<PUBLIC_HOST>:<PUBLIC_PORT>/v1"
+      },
+      "models": [
+        "qwen4-35b-a3b-gsq-iq3xxs-abliterated",
+        "qwen4-35b-a3b-gsq-iq3s",
+        "qwen4-35b-a3b-gsq-rco-iq3s",
+        "qwen4-35b-a3b-gsq",
+        "qwen4-35b-a3b",
+        "qwen4-35b-a3b-gsq-iq3xxs-uncensored",
+        "qwen4-35b-a3b-uncensored-q6k-strata",
+        "qwen4-35b-a3b-gsq-iq3xxs",
+        "qwen4-35b-a3b-abliterated",
+        "qwen4-35b-a3b-sc117-abliterated-gsq-rco-iq3xxs"
+      ],
+      "note": "WSL Strata 公网 HTTPS 映射兜底通道",
+      "modelSlots": {
+        "default": "qwen4-35b-a3b-gsq-iq3xxs-abliterated"
+      },
+      "transport": "gateway",
+      "dsh": "strata-wsl"
+    },
+    {
+      "id": "strata-local",
+      "name": "strata-local",
+      "endpoints": {
+        "anthropic": "http://127.0.0.1:8081",
+        "openai": "http://127.0.0.1:8081/v1",
+        "responses": "http://127.0.0.1:8081/v1"
+      },
+      "models": [
+        "qwen4-35b-a3b-gsq-iq3xxs-abliterated",
+        "qwen4-35b-a3b-gsq-iq3s",
+        "qwen4-35b-a3b-gsq-rco-iq3s",
+        "qwen4-35b-a3b-gsq",
+        "qwen4-35b-a3b",
+        "qwen4-35b-a3b-gsq-iq3xxs-uncensored",
+        "qwen4-35b-a3b-uncensored-q6k-strata",
+        "qwen4-35b-a3b-gsq-iq3xxs",
+        "qwen4-35b-a3b-abliterated",
+        "qwen4-35b-a3b-sc117-abliterated-gsq-rco-iq3xxs"
+      ],
+      "note": "WSL Strata 本地直连 API (http://127.0.0.1:8081)",
+      "modelSlots": {
+        "default": "qwen4-35b-a3b-gsq-iq3xxs-abliterated"
+      },
+      "transport": "gateway",
+      "fallbackIds": [
+        "strata"
+      ],
+      "dsh": "strata-local"
+    }
+  ]
+}
