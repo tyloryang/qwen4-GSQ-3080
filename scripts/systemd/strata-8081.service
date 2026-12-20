@@ -19,7 +19,7 @@ Environment=HTTP_PROXY=http://192.168.9.111:7890
 CPUAffinity=0-23
 LimitMEMLOCK=infinity
 LimitNOFILE=1048576
-ExecStart=/home/yys/.local/share/strata/components/control/0.1.83/python/bin/python3.12 /home/yys/project/bigmodelproject/Strata-gsq-0230-3080opt/terminal/serve/server.py --engine strata --config ${CFG} --port 8081 --host 0.0.0.0 --shutdown-timeout 30
+ExecStart=/home/yys/.local/share/strata/components/control/0.1.85/python/bin/python3.12 /home/yys/project/bigmodelproject/Strata-gsq-0230-3080opt/terminal/serve/server.py --engine strata --config ${CFG} --port 8081 --host 0.0.0.0 --shutdown-timeout 30
 TimeoutStopSec=60
 Restart=on-failure
 RestartSec=5

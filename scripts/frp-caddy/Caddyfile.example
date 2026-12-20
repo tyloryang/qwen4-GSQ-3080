@@ -14,14 +14,6 @@
 
 (strata_upstream) {
 	reverse_proxy 127.0.0.1:8081 {
-		header_up -Authorization
-		header_up -X-Api-Key
-	}
-}
-
-(strata_web_login) {
-	basic_auth {
-		strata {$STRATA_FRP_WEB_HASH}
 	}
 }
 
@@ -33,16 +25,31 @@
 		handle @token_apikey {
 			import strata_upstream
 		}
-		handle @browser_login {
-			route {
-				respond @foreign_origin 403
-				import strata_web_login
-				import strata_upstream
-			}
-		}
 		handle {
 			header WWW-Authenticate "Bearer"
 			respond `{"error":{"message":"A valid Bearer token is required.","type":"authentication_error"}}` 401
+		}
+	}
+}
+
+(strata_web) {
+	route {
+		handle @key_login {
+			header Set-Cookie "strata_key={$STRATA_FRP_TOKEN}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000"
+			redir * / 302
+		}
+		handle @cookie_auth {
+			request_header Authorization "Bearer {$STRATA_FRP_TOKEN}"
+			import strata_upstream
+		}
+		handle @token_bearer {
+			import strata_upstream
+		}
+		handle @token_apikey {
+			import strata_upstream
+		}
+		handle {
+			redir * /__login 302
 		}
 	}
 }
@@ -77,21 +84,26 @@ https://{$PUBLIC_HOST}:18443 {
 	}
 	@token_bearer header Authorization "Bearer {$STRATA_FRP_TOKEN}"
 	@token_apikey header X-Api-Key "{$STRATA_FRP_TOKEN}"
-	@browser_login header Authorization "Basic *"
+	@key_login {
+		method GET
+		query key={$STRATA_FRP_TOKEN}
+	}
+	@cookie_auth header Cookie "*strata_key={$STRATA_FRP_TOKEN}*"
 	@foreign_origin {
 		header Origin *
 		not header Origin https://{$PUBLIC_HOST}:{$PUBLIC_PORT}
 	}
 
 	route {
+		handle /__login {
+			reverse_proxy 127.0.0.1:18444
+		}
 		handle @web {
-			import strata_web_login
-			import strata_upstream
+			import strata_web
 		}
 		handle @web_post {
 			respond @foreign_origin 403
-			import strata_web_login
-			import strata_upstream
+			import strata_web
 		}
 		handle @models {
 			import strata_api

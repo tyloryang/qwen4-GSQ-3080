@@ -3,7 +3,7 @@
 set -eu
 B=/home/yys/project/bigmodelproject
 G=$B/Strata-data/gsq
-PY=/home/yys/.local/share/strata/components/control/0.1.83/python/bin/python3.12
+PY=/home/yys/.local/share/strata/components/control/0.1.85/python/bin/python3.12
 [ -x "$PY" ] || PY=python3
 T=$B/Strata-gsq-0230-3080opt/terminal
 QUANT="${1:-iq3xxs}"
