@@ -48,6 +48,7 @@ qwen4-GSQ-3080/
 │   ├── pr8514-merged-into-6172a47b.patch              2026-12-07 PR #8514 合并补丁
 │   ├── dsh-go-bare-origin-v1.patch                    dsh_agent_host 网关/通道自动补 /v1 补丁（兼容裸本地/反代 URL）
 │   └── README.md
+├── power-tuning/                                      RTX 3080 功耗墙/降压锁频调优（四档实测对比表、优化思想、MSI Afterburner 恢复脚本）
 └── bench/
     ├── bench_opt_think.py                             5 组速度压测脚本（chat / code / zh / doc4k / doc32k）
     ├── quality.py                                     8 题中文/代码质量抽测脚本
