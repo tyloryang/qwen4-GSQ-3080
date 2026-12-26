@@ -1,0 +1,33 @@
+diff --git a/engine/src/kernels/cuda/native_mmvq.cu b/engine/src/kernels/cuda/native_mmvq.cu
+index a03b78f22..58425368b 100644
+--- a/engine/src/kernels/cuda/native_mmvq.cu
++++ b/engine/src/kernels/cuda/native_mmvq.cu
+@@ -6234,6 +6234,7 @@ void native_mmvq(int ggml_type, const void* weights, const void* x_q8_1, float*
+     // handles Q8_0 (dense/trunk/HC) and Q6_K (LM head) across T=8..128 bit-identically to T=1 DP4A,
+     // preserving 100% lossless bit-exact speculative parity across T=1..17 even when STRATA_KQP_CUDA_FAST=1 is active.
+     const bool kqp_exact = strata::core::kqp_cuda_active() || strata::core::kqp_parallel_exact();
++    const bool kqp_strict_exact = strata::core::kqp_cuda_exact() || strata::core::kqp_parallel_exact();
+     if (kqp_exact) {
+         if (n_out >= 256 && ncols >= 8 && ncols <= 128 &&
+             (ggml_type == 8 || ggml_type == 14) && dense_i8_tc_decode_enabled()) {
+@@ -6245,12 +6246,15 @@ void native_mmvq(int ggml_type, const void* weights, const void* x_q8_1, float*
+                 return;
+             }
+         }
+-    } else
++    }
++    // Under STRATA_KQP_CUDA_FAST=1 (sm_86 default), allow Q4_K / Q5_K / IQ4_XS dense weights to reach
++    // dense_i8_tc_mmvq for T=9..64 instead of falling back to 8-col MMVQ chunk loops, while preserving
++    // strict 0-ULP behavior when STRATA_KQP_CUDA_EXACT=1 or STRATA_KQP_PARALLEL=1 (exact) is active.
++    if (!kqp_strict_exact &&
++#else
++    if (
+ #endif
+-    // Clean-room MIT coalesced INT8 Tensor Core path (sm_80+: RTX 3090 & RTX 5090):
+-    // Evaluates T >= min_t (default 3; STRATA_DENSE_I8_TC=0 disables; STRATA_DENSE_I8_TC_MIN_T overrides)
+-    // up to T=16 in a single coalesced smem-staged weight pass using mma.m16n8k32/k16.
+-    if (n_out >= 256 && ncols >= dense_i8_tc_min_t() && ncols <= 64 &&
++        n_out >= 256 && ncols >= dense_i8_tc_min_t() && ncols <= 64 &&
+         dense_i8_tc_type_ok(ggml_type) && dense_i8_tc_decode_enabled() &&
+         dense_i8_tc_q8_only_allow(ggml_type, n_out, ncols) &&
+         !q8_tc_exact::blocks_dense_tc(q8_tc_exact_mode(), ggml_type, ncols, MAX_NCOLS) &&

@@ -14,13 +14,16 @@ qwen4-GSQ-3080/
 ├── docs/
 │   ├── 2026-12-07-initial-iq3xxs.md                   初版部署记录归档（25745511 / int8 KV / BF16 PLE）
 │   ├── 2026-12-20-seppia-vs-strata-3080.md            Strata 8081 vs sfumato-ai/seppia v0.8.1 同机对比实测
+│   ├── 2026-12-26-strata-v0.2.44-sm86-w64-tuning.md   Strata v0.2.44 参数 A/B 调优、宽窗口源码修复与视频理解迁移完整报告
+│   ├── 2026-12-26-strata-v0.2.44-sm86-w64-report.pdf  同上完整优化报告（11 页排版版 PDF，含矢量流程图）
 │   └── dsh-go-strata-integration.md                   dsh-go / DSH 本地直连与多协议接入排查指南
 ├── src/                                               Strata v0.2.35 (engine/control 0.1.85) 完整源码快照（含 3080opt + 视觉/视频补丁，MIT）
 ├── configs/
 │   ├── clients/
 │   │   ├── dsh-go-model-channels.example.json         dsh-go 多协议通道去敏模板（openai / responses / anthropic + 本地/公网回退）
 │   │   └── dsh-llm-pi-ai-strata.example.yml           DSH llm-pi-ai providers 去敏模板（strata-local + strata-wsl）
-│   ├── gsq-iq3xxs-abl-3080opt-320k-8081.json          当前主用去审查最优配置（SC117 IQ3_XXS-abliterated, 320K, YaRN 1.25, draft-conf 0.42, vision, MCP）
+│   ├── qwen4-iq3xxs-v0.2.44-sm86-w64-320k-8081.json   最新 Strata v0.2.44 (sm_86 W=64) 线上最优配置（全量 320K 显存 KV、prefill 16384、GDN_BV8、DRAFT_COPY、W=64 宽窗口）
+│   ├── gsq-iq3xxs-abl-3080opt-320k-8081.json          历史 v0.2.35 去审查配置（SC117 IQ3_XXS-abliterated, 320K, YaRN 1.25, draft-conf 0.42, vision, MCP）
 │   ├── gsq-iq3xxs-3080opt-320k-8081.json              原版最优配置（IQ3_XXS, 320K, YaRN 1.25, STRATA_RTX30_Q4=1, draft-conf 0.35, vision）
 │   ├── gsq-iq3s-3080opt-229k-8081.json                高精度备用配置（IQ3_S, 229K, kv-resident 163840）
 │   ├── gsq-dflash2-s6-8081.json                       2026-12-07 历史配置
@@ -43,6 +46,8 @@ qwen4-GSQ-3080/
 │   ├── dl-gsq.sh / prep-gsq.sh                        下载并转换原版 IQ3_XXS 主模型权重
 │   └── build-gsq.sh / common-8081.sh / start-8081-gsq.sh  历史脚本
 ├── patches/
+│   ├── strata-v0.2.44-native-mmvq-kqp-wide-tc.patch   v0.2.44 native_mmvq.cu:6234-6262 修复补丁（KQP_CUDA_FAST=1 下恢复 Q4_K/Q5_K/IQ4_XS 宽窗口 Tensor Core）
+│   ├── strata-v0.2.44-video-frames.patch              v0.2.44 视频抽帧理解补丁（video_frames.py + frontend/server/app.js）
 │   ├── strata-0230-3080opt.patch                      Strata-gsq-0230（884d957ed）上的 12 文件 3080 补丁
 │   ├── strata-0230-vision-video.patch                 图片/视频抽帧补丁
 │   ├── pr8514-merged-into-6172a47b.patch              2026-12-07 PR #8514 合并补丁
@@ -156,6 +161,23 @@ qwen4-GSQ-3080/
 | **能效比** | 冷 Prefill `tok/s/W` | `12.7` | `14.4` (`+13%`) | **`17.5` (`+38%`)** | **`15.7` (`+23%`)** | 明显提升 |
 
 > **核心结论**：`250W + 900mV @ 1800MHz` 保留原厂 **`96%`** 冷 Prefill 速度的同时峰值功耗直降 **`67 W`**（`301 W → 234 W`），比纯锁 `230W` 更快更凉；追求极致静音省电可选 `230W + 850mV @ 1680MHz`（能效 **`+38%`**）。一键恢复脚本与 `.bat` 见 [`power-tuning/`](power-tuning/)。
+
+### 2.7 Strata `v0.2.44` 升级调优、`sm_86 W=64` 宽窗口源码修复与视频理解迁移（2026-12-26）
+
+升级至 `Strata v0.2.44`（`engine 0.1.94`，CUDA 13.0）后完成了两阶段全栈优化（完整分析、5 组 A/B 数据、矢量流程图与回滚手册见 [docs/2026-12-26-strata-v0.2.44-sm86-w64-tuning.md](docs/2026-12-26-strata-v0.2.44-sm86-w64-tuning.md) 与 [PDF 版报告](docs/2026-12-26-strata-v0.2.44-sm86-w64-report.pdf)）：
+
+1. **第一阶段（参数调优，官方 8-row 构建）**：移除 `--kv-resident 245760` 实现 **320K `k8v4` KV + 10,240 全专家 100% 显存常驻（`kv_mode=0`）**，消除 22.5K/64K 的 `181.6 / 366.5 MiB` PCIe RAM 回读并省 `2.49 GiB` 锁页内存；叠加 `--prefill 16384`、`--prompt-cache-tail`、`STRATA_RTX30_Q4_GDN_BV8=1`、`STRATA_DRAFT_COPY=1`、`STRATA_CKPT_ASYNC=1`，并通过 5 组受控 A/B 验证保留 `--draft-conf 0.42`（优于默认 `0.35` 与 `STRATA_RTX30_Q4_SPEC_EV=1`）。
+2. **第二阶段（宽窗口源码修复 + 视频补丁迁移）**：定位并修复 `native_mmvq.cu:6234-6262` 在 `STRATA_KQP_CUDA_FAST=1` 下跳过 101 个 `Q4_K/Q5_K/IQ4_XS` 稠密权重 `dense_i8_tc_mmvq` 的 `else` 回归（[patches/strata-v0.2.44-native-mmvq-kqp-wide-tc.patch](patches/strata-v0.2.44-native-mmvq-kqp-wide-tc.patch)），以 `STRATA_WINDOW_MAX_T=64` + `sm_86` 单架构编译 `strata-sm86-w64`（119.96 MB），将 `32/48/64` 窗口 `prio -2` 节点数从 `1308 / 1534 / 1760` 降至 **`959 / 965 / 971`**（64-tok `-789` 节点）；同步迁入视频抽帧理解补丁（[patches/strata-v0.2.44-video-frames.patch](patches/strata-v0.2.44-video-frames.patch)），完整脱敏配置见 [configs/qwen4-iq3xxs-v0.2.44-sm86-w64-320k-8081.json](configs/qwen4-iq3xxs-v0.2.44-sm86-w64-320k-8081.json)。
+
+| 测试场景（250W @ 1800 MHz，贪婪 `temp=0`） | `v0.2.44` 调优前（240K 流式） | 第一阶段 `W=8 Arm E` | **第二阶段 `sm_86 W=64` 修复版** | 相对调优前变化 |
+| --- | ---: | ---: | ---: | --- |
+| `code-512` 预填充 / 解码 | `336.6` / `275.7 tok/s` | `404.9` / **`283.2 tok/s`** | **`497.5`** / `280.4 tok/s` | 预填充 **+47.8%** / 解码 **+1.7%** |
+| `refactor-512` 预填充 / 解码 | `1027.8` / `293.2 tok/s` | **`1274.5`** / `297.0 tok/s` | `1252.9` / **`299.6 tok/s`** | 预填充 **+21.9%** / 解码 **+2.2%** |
+| `json-512` 预填充 / 解码 | `712.0` / `406.2 tok/s` | **`1852.5`** / `398.8 tok/s` | `1847.1` / `393.1 tok/s` | 预填充 **+159.4%** / 解码持平 |
+| **`suffix-burst`（代码复写改参）** | 仅 `<=8` 行 | 仅 `<=8` 行 | **`485.6 tok/s`** (`51w: 695/747`) | **16/32/48/64 宽窗口爆发满血恢复** |
+| `cold-22k` 预填充 / 解码（kvRAM） | `3348.9` / `198.3` (`181.6 MiB`) | `3480.0` / `227.4` (`0 MiB`) | **`3488.6` / `230.7`** (`0 MiB`) | 预填充 **+4.2%** / 解码 **+16.3%** / 读 RAM 归零 |
+| `cold-64k` 预填充 / 解码（kvRAM） | `3267.1` / `205.7` (`366.5 MiB`) | `3415.2` / **`245.9`** (`0 MiB`) | **`3450.7`** / `228.0` (`0 MiB`) | 预填充 **+5.6%** / 解码 **+10.8%** / 读 RAM 归零 |
+| **线上 177K 大海捞针 + MP4 视频理解** | — | `3,217.6 tok/s` / 未迁视频 | **`3,251.4 tok/s`**（`63°C`）+ **MP4 1.48s 准确识别** | 精确召回 `EMERALD-COMET-412`，`/health` `videos: true` |
 
 ---
 
